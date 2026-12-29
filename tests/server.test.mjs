@@ -28,7 +28,8 @@ test('server exposes only public assets and denies writes and hostile hosts', as
     assert.equal((await request('/', {method:'POST'})).status, 405);
     assert.equal((await request('/', {headers:{Host:'attacker.example'}})).status, 403);
     assert.equal((await request('/', {method:'HEAD'})).body, '');
-    assert.equal((await request('/vendor/echarts.esm.min.js')).status, 200);
+    assert.equal((await request('/vendor/recharts-runtime.mjs')).status, 200);
+    assert.equal((await request('/vendor/echarts.esm.min.js')).status, 404);
     const theme = await request('/vendor/oriz-theme.css');
     assert.equal(theme.status, 200);
     assert.equal(theme.headers['content-type'], 'text/css; charset=utf-8');

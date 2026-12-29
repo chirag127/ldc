@@ -18,7 +18,7 @@ Group=REPLACE_WITH_LDC_SERVICE_ACCOUNT
 WorkingDirectory=/opt/ldc
 UMask=0077
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/opt/ldc/.venv/bin/python /opt/ldc/web_server.py --hosted --access-issuer https://REPLACE_WITH_ZERO_TRUST_TEAM_NAME.cloudflareaccess.com --access-audience REPLACE_WITH_LDC_ACCESS_APPLICATION_AUD_TAG --root /opt/ldc --port 4179 --credential-path /var/lib/ldc/session/session.enc --key-path /etc/ldc/keys/session.key
+ExecStart=/opt/ldc/.venv/bin/python /opt/ldc/web_server.py --hosted --access-issuer https://REPLACE_WITH_ZERO_TRUST_TEAM_NAME.cloudflareaccess.com --access-audience REPLACE_WITH_LDC_ACCESS_APPLICATION_AUD_TAG --root /opt/ldc --port 4179 --credential-path /var/lib/ldc/session/session.enc --key-path /etc/ldc/keys/session.key --portfolio-db /var/lib/ldc/portfolio.sqlite
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

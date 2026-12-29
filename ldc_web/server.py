@@ -21,7 +21,7 @@ from ldc_api.store_config import credential_store
 from ldc_api.store import _restrict_user_acl
 from ldc_mcp.projection import project
 from .access import AccessVerifier, PUBLIC_HOST, PUBLIC_ORIGIN
-from .datasets import DATASETS, LIMITS, DatasetStore, DatasetUnavailable
+from .datasets import LIMITS, PortfolioStore, PortfolioUnavailable
 
 ROOT = Path(__file__).resolve().parents[1]
 COOKIE = 'ldc_local_session'
@@ -35,7 +35,7 @@ ASSETS = {
     '/': ('index.html', 'text/html'), '/index.html': ('index.html', 'text/html'),
     '/src/styles.css': ('src/styles.css', 'text/css'),
     '/openapi/upstream.json': ('openapi/upstream.json', 'application/json'),
-    '/vendor/echarts.esm.min.js': ('node_modules/echarts/dist/echarts.esm.min.js', 'text/javascript'),
+    '/vendor/recharts-runtime.mjs': ('vendor/recharts-runtime.mjs', 'text/javascript'),
     '/vendor/oriz-theme.css': ('vendor/oriz-theme.css', 'text/css'),
     **{f'/src/{name}.mjs': (f'src/{name}.mjs', 'text/javascript') for name in
        ('app', 'imports', 'analysis', 'ui/dom', 'ui/charts', 'ui/portfolio', 'ui/research', 'ui/guide', 'ui/connection', 'ui/private-ledger')},
@@ -116,11 +116,11 @@ def _validate(value, depth=0):
 
 class LocalWebApp:
     def __init__(self, *, root: Path, port: int, bootstrap_path: Path,
-                 store=None, credential_path=None, key_path=None, access=None, dataset_dir=None,
+                 store=None, credential_path=None, key_path=None, access=None, portfolio_db=None,
                  client_factory=LenDenClient, timeout=30.0, clock=time.monotonic):
         self.root, self.port, self.bootstrap_path = root.resolve(), port, bootstrap_path
         self.access = access
-        self.datasets = DatasetStore(dataset_dir, static_root=self.root) if dataset_dir is not None else None
+        self.portfolio = PortfolioStore(portfolio_db, static_root=self.root) if portfolio_db is not None else None
         self.store = store if store is not None else credential_store(
             credential_path, key_path=key_path, default_path=root / '.runtime/auth/session.dpapi')
         self.client_factory, self.timeout, self.clock = client_factory, timeout, clock
@@ -272,24 +272,24 @@ class LocalWebApp:
             response.set_cookie(COOKIE, session, httponly=True, secure=self.access is not None,
                                 samesite='strict', max_age=3600, path='/api')
             return response
-        if path == '/api/datasets' or path.startswith('/api/datasets/'):
+        if path == '/api/portfolio' or path.startswith('/api/portfolio/'):
             if self.access is None and not self._paired(request):
                 return _error('local_session_required', 401)
             if request.method != 'GET':
                 return _error('method_not_allowed', 405)
-            if path == '/api/datasets':
-                result = (await asyncio.to_thread(self.datasets.listing) if self.datasets is not None
-                          else {'ok': True, 'datasets': [], 'default': None})
-                return JSONResponse(result)
+            if path == '/api/portfolio':
+                if self.portfolio is None:
+                    return _error('portfolio_unavailable', 404)
+                return JSONResponse(self.portfolio.manifest())
             parts = path.split('/')
-            if len(parts) != 5 or parts[3] not in DATASETS or parts[4] not in LIMITS:
+            if len(parts) != 5 or parts[3] not in {'current', 'history'} or parts[4] not in LIMITS:
                 return _error('not_found', 404)
-            if self.datasets is None:
-                return _error('dataset_unavailable', 404)
+            if self.portfolio is None:
+                return _error('portfolio_unavailable', 404)
             try:
-                body = await asyncio.to_thread(self.datasets.read, parts[3], parts[4])
-            except DatasetUnavailable:
-                return _error('dataset_unavailable', 404)
+                body = await asyncio.to_thread(self.portfolio.read, parts[3], parts[4])
+            except PortfolioUnavailable:
+                return _error('portfolio_unavailable', 404)
             return Response(body, media_type='application/json')
         if path != '/api/read':
             return _error('not_found', 404)
@@ -374,7 +374,7 @@ class LocalWebApp:
 
 
 def create_app(*, root=ROOT, port=4178, bootstrap_path=None, store=None,
-               credential_path=None, key_path=None, hosted=False, dataset_dir=None,
+               credential_path=None, key_path=None, hosted=False, portfolio_db=None,
                access_issuer=None, access_audience=None, access_transport=None,
                client_factory=LenDenClient, timeout=30.0, clock=time.monotonic):
     if type(port) is not int or not 1 <= port <= 65535:
@@ -387,5 +387,5 @@ def create_app(*, root=ROOT, port=4178, bootstrap_path=None, store=None,
     root = Path(root)
     return LocalWebApp(root=root, port=port,
         bootstrap_path=Path(bootstrap_path) if bootstrap_path is not None else root / '.runtime/web/bootstrap.secret',
-        store=store, credential_path=credential_path, key_path=key_path, access=access, dataset_dir=dataset_dir,
+        store=store, credential_path=credential_path, key_path=key_path, access=access, portfolio_db=portfolio_db,
         client_factory=client_factory, timeout=timeout, clock=clock)

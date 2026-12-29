@@ -2,7 +2,7 @@ import { parseImport, reconcileSnapshots } from './imports.mjs';
 import { analyze, evaluatePolicy } from './analysis.mjs';
 import { $, el, integer, download } from './ui/dom.mjs';
 import { createCharts } from './ui/charts.mjs';
-import { createPortfolioViews, createSavedDatasetLoader } from './ui/portfolio.mjs';
+import { createPortfolioViews, createPortfolioLoader } from './ui/portfolio.mjs';
 import { createResearchViews } from './ui/research.mjs';
 import { createGuideView } from './ui/guide.mjs';
 import { mountConnection } from './ui/connection.mjs';
@@ -16,7 +16,7 @@ const routes = {
 };
 const today = () => new Date().toISOString().slice(0, 10);
 const state = {
-  snapshot: null, result: null, rows: [], page: 1, policyPage: 1, dimension: '',
+  snapshot: null, history: null, manifest: null, result: null, rows: [], page: 1, policyPage: 1, dimension: '',
   chartPage: 1, chartSearch: '', chartCategory: 'all',
   filters: { asOf: today(), status: 'ALL', from: '', to: '', search: '' },
   policy: { minApr: 0, maxTenureMonths: 120, maxDaysPastDue: 0, minCreditScore: 0 },
@@ -32,15 +32,14 @@ const views = {
 let importBusy = false;
 let importGeneration = 0;
 let connection = null;
-let savedDatasets = null;
-let activeSavedId = null;
-let savedLoading = false;
+let portfolioDatabase = null;
+let portfolioLoading = false;
 
 function statusMessage(text, error = false) {
   $('session-status').textContent = text;
   $('session-status').classList.toggle('is-error', error);
 }
-function openImport() { savedDatasets?.cancel(); portfolioViews.cancelPrivateLedgerImport(); $('import-error').textContent = ''; $('import-dialog').showModal(); }
+function openImport() { portfolioDatabase?.cancel(); portfolioViews.cancelPrivateLedgerImport(); $('import-error').textContent = ''; $('import-dialog').showModal(); }
 function downloadTemplate() {
   download('ldc-empty-template.json', { schema: 'ldc-analysis/v1', source: 'manual-local-import', capturedAt: null, complete: false, loans: [] });
 }
@@ -65,22 +64,31 @@ function reanalyze() {
   state.latestReport = null;
 }
 function importText(text) {
-  savedDatasets?.cancel();
+  portfolioDatabase?.cancel();
   if (!text.trim()) throw new Error('Choose a JSON file or paste a snapshot first.');
   if (text.length > 5 * 1024 * 1024) throw new Error('The snapshot is too large. Use a JSON file of at most 5 MiB.');
   acceptSnapshot(parseImport(text));
 }
-function acceptSnapshot(parsed, saved = null) {
-  if (!saved && state.snapshot && !window.confirm('Replace the current snapshot? The current snapshot will not be merged with this import. Download it first if you need to keep it.')) return;
-  const asOf = saved ? parsed.capturedAt.slice(0, 10) : state.filters.asOf;
-  // Build the next analysis before replacing the current in-memory snapshot.
+function acceptSnapshot(parsed, database = null) {
+  if (!database && state.snapshot && !window.confirm('Replace the current snapshot? The current snapshot will not be merged with this import. Download it first if you need to keep it.')) return;
+  const asOf = database ? parsed.capturedAt.slice(0, 10) : state.filters.asOf;
+  // Prepare both analyses before replacing any part of the workspace.
   const result = analyze(parsed.rows, { asOf });
   const policyResults = evaluatePolicy(parsed.rows, state.policy);
+  const history = database?.history ? {
+    snapshot: database.history.snapshot,
+    result: analyze(database.history.snapshot.rows, { asOf: database.history.snapshot.capturedAt.slice(0, 10) }),
+    identityText: database.history.identityText,
+  } : null;
   stopAutomation();
   portfolioViews.clearPrivateLedger();
   state.snapshot = parsed;
-  activeSavedId = saved?.id ?? null;
-  if (saved) portfolioViews.replacePrivateLedger(saved.identityText);
+  state.history = history;
+  state.manifest = database?.manifest ?? null;
+  if (database) {
+    portfolioViews.replacePrivateLedger(database.identityText);
+    if (history) portfolioViews.replaceHistoricalPrivateLedger(history.identityText);
+  } else portfolioDatabase?.clearContext();
   state.filters = { asOf, status: 'ALL', from: '', to: '', search: '' };
   state.rows = parsed.rows;
   state.result = result;
@@ -99,8 +107,8 @@ function acceptSnapshot(parsed, saved = null) {
   $('import-dialog').close();
   const reconciliationNote = parsed.reconciliation
     ? `Reconciled ${integer.format(parsed.reconciliation.sourceCount)} selected snapshots; ${integer.format(parsed.reconciliation.duplicateCount)} equivalent duplicate rows collapsed. ` : '';
-  statusMessage(saved
-    ? `Loaded ${saved.id === 'november' ? 'November' : 'October'} saved snapshot and matching private identities. ${integer.format(parsed.rows.length)} loans; analysis as of capture date ${asOf}. Protected backend files are retained; browser analysis stays in memory.`
+  statusMessage(database
+    ? `Portfolio database loaded: ${integer.format(parsed.rows.length)} latest recorded loans; analysis as of ${asOf}.${history ? ` Historical evidence is kept separately as of ${history.snapshot.capturedAt.slice(0, 10)}.` : ' No historical evidence is available.'} Captures are never summed or joined without stable source IDs. Nothing was fetched from upstream.`
     : `${reconciliationNote}Imported ${integer.format(parsed.rows.length)} loans. ${parsed.complete ? 'Snapshot marked complete by its source.' : 'Snapshot completeness is not confirmed.'} Data is held only in this session.`);
   render();
 }
@@ -163,10 +171,10 @@ function render() {
     if (link.dataset.route === current) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
   });
   $('download-snapshot').disabled = !state.snapshot;
-  $('clear-data').disabled = !state.snapshot && !savedLoading;
+  $('clear-data').disabled = !state.snapshot && !portfolioLoading;
   $('filters').hidden = current === 'guide';
   $('local-import-status').textContent = state.snapshot
-    ? `Available · ${integer.format(state.snapshot.rows.length)} ${activeSavedId ? 'saved' : 'imported'} loans in browser memory.${activeSavedId ? ' Protected backend copy retained.' : ''}`
+    ? `Available · ${integer.format(state.snapshot.rows.length)} ${state.manifest ? 'database' : 'imported'} loans in browser memory.${state.manifest ? ' One private database retained; historical evidence is separate.' : ''}`
     : 'Available · no snapshot imported.';
   $('view').replaceChildren(views[current]());
   if (current === 'guide' && document.documentElement.dataset.localApi === 'enabled') {
@@ -199,7 +207,7 @@ $('import-file').closest('label').after(importHelp);
 $('import-file').addEventListener('change', async (event) => {
   const files = Array.from(event.target.files);
   if (!files.length || importBusy) return;
-  savedDatasets?.cancel();
+  portfolioDatabase?.cancel();
   $('import-error').textContent = '';
   if (files.length > 100 || files.some((file) => file.size > 5 * 1024 * 1024)) {
     $('import-error').textContent = 'Select at most 100 JSON files, each no larger than 5 MiB.';
@@ -232,12 +240,12 @@ $('import-file').addEventListener('change', async (event) => {
     }
   }
 });
-// A manual private-ledger action takes precedence over an in-flight saved selection.
+// A manual private-ledger action takes precedence over an in-flight database reload.
 $('view').addEventListener('click', (event) => {
-  if (['private-ledger-file', 'private-ledger-clear', 'private-ledger-cancel'].includes(event.target.id)) savedDatasets?.cancel();
+  if (['private-ledger-file', 'private-ledger-clear', 'private-ledger-cancel'].includes(event.target.id)) portfolioDatabase?.cancel();
 }, { capture: true });
 $('view').addEventListener('change', (event) => {
-  if (event.target.id === 'private-ledger-file') savedDatasets?.cancel();
+  if (event.target.id === 'private-ledger-file') portfolioDatabase?.cancel();
 }, { capture: true });
 $('download-snapshot').addEventListener('click', () => {
   if (state.snapshot) download('ldc-minimized-snapshot.json', minimizedSnapshot());
@@ -245,13 +253,15 @@ $('download-snapshot').addEventListener('click', () => {
 $('clear-data').addEventListener('click', () => {
   if (!window.confirm('Clear this session? Imported data and local reports will be removed from memory. Previously downloaded files are not deleted.')) return;
   invalidatePendingImport();
-  savedDatasets?.cancel();
-  activeSavedId = null;
+  portfolioDatabase?.cancel();
+  state.history = null;
+  state.manifest = null;
+  portfolioDatabase?.clearContext();
   portfolioViews.clearPrivateLedger();
   stopAutomation(); state.snapshot = null; state.result = null; state.rows = []; state.policyResults = []; state.runs = []; state.latestReport = null; state.page = 1; state.policyPage = 1; state.dimension = '';
   state.chartPage = 1; state.chartSearch = ''; state.chartCategory = 'all';
   state.filters = { asOf: today(), status: 'ALL', from: '', to: '', search: '' };
-  syncFilterControls(); statusMessage('Session cleared. No imported data remains in the app. Protected saved files are not deleted and will reload on refresh.'); render();
+  syncFilterControls(); statusMessage('Session cleared. No portfolio data remains in browser memory. The private database is not deleted; Reload portfolio or refresh to reopen it.'); render();
 });
 $('filters').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -263,75 +273,61 @@ $('filters').addEventListener('submit', (event) => {
   statusMessage(state.snapshot ? `Filters applied: ${state.rows.length} of ${state.snapshot.rows.length} loans in scope.` : 'Filters applied. Import a snapshot to begin analysis.');
 });
 $('reset-filters').addEventListener('click', () => {
-  const asOf = activeSavedId ? state.snapshot.capturedAt.slice(0, 10) : today();
+  const asOf = state.manifest ? state.snapshot.capturedAt.slice(0, 10) : today();
   state.filters = { asOf, status: 'ALL', from: '', to: '', search: '' };
   state.page = 1; state.policyPage = 1; state.chartPage = 1; syncFilterControls(); reanalyze(); render(); statusMessage(`Filters reset. As-of is ${asOf}; all snapshot loans are in scope.`);
 });
 window.addEventListener('hashchange', () => { render(); $('main').focus({ preventScroll: true }); });
-window.addEventListener('pagehide', () => { savedDatasets?.cancel(); invalidatePendingImport(); portfolioViews.cancelPrivateLedgerImport(); stopAutomation(); charts.dispose(); });
+window.addEventListener('pagehide', () => { portfolioDatabase?.cancel(); invalidatePendingImport(); portfolioViews.cancelPrivateLedgerImport(); stopAutomation(); charts.dispose(); });
 window.addEventListener('pageshow', (event) => { if (event.persisted) render(); });
 syncFilterControls();
 render();
-if (document.documentElement.dataset.localApi === 'enabled') savedDatasets = mountSavedDatasets();
+if (document.documentElement.dataset.localApi === 'enabled') portfolioDatabase = mountPortfolioDatabase();
 
-function mountSavedDatasets() {
+function mountPortfolioDatabase() {
   const section = el('section', 'panel');
-  section.setAttribute('aria-labelledby', 'saved-datasets-title');
-  const heading = el('h2', '', 'Saved datasets'); heading.id = 'saved-datasets-title';
-  const label = el('label', '', 'Saved snapshot');
-  const select = el('select'); select.id = 'saved-dataset'; select.disabled = true;
-  select.setAttribute('aria-describedby', 'saved-datasets-status'); label.append(select);
-  const load = el('button', 'button', 'Load saved dataset'); load.type = 'button';
-  const status = el('p', 'muted'); status.id = 'saved-datasets-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
-  const toolbar = el('div', 'toolbar'); toolbar.append(label, load);
-  section.append(heading, toolbar, status, el('p', 'muted', 'November and October are separate snapshots, never merged. Private source records remain on the protected backend; analysis and matching identities are held in browser memory. Refresh reloads the selected saved dataset. Manual imports are not uploaded.'));
+  section.setAttribute('aria-labelledby', 'portfolio-database-title');
+  const heading = el('h2', '', 'Portfolio database'); heading.id = 'portfolio-database-title';
+  const load = el('button', 'button', 'Reload portfolio'); load.type = 'button';
+  const status = el('p', 'muted'); status.id = 'portfolio-database-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+  load.setAttribute('aria-describedby', status.id);
+  const toolbar = el('div', 'toolbar'); toolbar.append(load);
+  section.append(heading, toolbar, status, el('p', 'muted', 'One private database holds the supplied records. This workspace shows latest recorded balances and separately labeled historical evidence; captures are never summed. The latest capture lacks stable source loan IDs, so cross-capture matching remains unresolved and no loan joins are inferred. Reload reads only the protected database, never the upstream API. Manual imports stay in browser memory and replace this database context without uploading anything.'));
   $('filters').before(section);
-  let catalogue = null;
   let generation = 0;
   const say = (message, error = false) => { status.textContent = message; status.className = error ? 'is-error' : 'muted'; };
-  const loader = createSavedDatasetLoader({ enabled: true, commit(snapshot, identityText, id) {
-    acceptSnapshot(snapshot, { identityText, id });
+  const loader = createPortfolioLoader({ enabled: true, commit(snapshot, identityText, history, manifest) {
+    acceptSnapshot(snapshot, { identityText, history, manifest });
   } });
   const cancel = () => {
-    generation++; loader.cancel(); savedLoading = false; section.removeAttribute('aria-busy'); load.disabled = false;
+    const wasLoading = portfolioLoading;
+    generation++; loader.cancel(); portfolioLoading = false; section.removeAttribute('aria-busy'); load.disabled = false;
     $('clear-data').disabled = !state.snapshot;
-    say('Saved loading stopped. Current browser data is unchanged; choose Load saved dataset to retry.');
+    if (wasLoading) say('Portfolio loading stopped. The existing workspace is unchanged; Reload portfolio to retry.');
   };
   async function run() {
     const token = ++generation;
     loader.cancel();
     invalidatePendingImport();
     portfolioViews.cancelPrivateLedgerImport();
-    savedLoading = true;
+    portfolioLoading = true;
     section.setAttribute('aria-busy', 'true'); load.disabled = true;
     $('clear-data').disabled = false;
-    say('Loading protected saved data… Current browser data remains unchanged until both files match.');
+    say('Loading the private portfolio database… The existing workspace remains unchanged until all capture and identity pairs are ready.');
     try {
-      if (!catalogue) {
-        const next = await loader.catalogue();
-        if (token !== generation || !next) return;
-        catalogue = next;
-        select.replaceChildren();
-        for (const dataset of catalogue.datasets) { const option = el('option', '', dataset.label); option.value = dataset.id; select.append(option); }
-        let selected = catalogue.default;
-        try { const remembered = sessionStorage.getItem('ldc-saved-dataset'); if (catalogue.datasets.some(({ id }) => id === remembered)) selected = remembered; } catch { /* Storage can be disabled. */ }
-        select.value = selected || ''; select.disabled = !catalogue.datasets.length;
-      }
-      if (!catalogue.datasets.length) { say('No complete saved datasets are available on the protected backend. Manual import remains available.'); catalogue = null; return; }
-      const id = select.value;
-      if (!catalogue.datasets.some((dataset) => dataset.id === id)) throw new Error('Choose an available saved dataset.');
-      try { sessionStorage.setItem('ldc-saved-dataset', id); } catch { /* Remember only the selected ID, never financial data. */ }
-      const loaded = await loader.load(id);
+      const loaded = await loader.load();
       if (token !== generation || !loaded) return;
-      say(`Loaded ${catalogue.datasets.find((dataset) => dataset.id === id).label} snapshot and matching private identities. Analysis uses its capture date. Nothing was fetched from the upstream API.`);
+      const manifest = state.manifest;
+      say(`Latest recorded balances: ${integer.format(manifest.current.rowCount)} rows captured ${manifest.current.capturedAt.slice(0, 10)}. ${manifest.history ? `Historical evidence: ${integer.format(manifest.history.rowCount)} rows captured ${manifest.history.capturedAt.slice(0, 10)}, kept separate.` : 'No historical evidence is available.'} ${manifest.limitations.join(' ')} Nothing was fetched from upstream.`);
     } catch (error) {
-      if (token === generation) say(error.message || 'Saved dataset could not be loaded. Current browser data is unchanged.', true);
+      if (token === generation) say(error.message || 'Portfolio database could not be loaded. The existing workspace is unchanged.', true);
     } finally {
-      if (token === generation) { savedLoading = false; section.removeAttribute('aria-busy'); load.disabled = false; $('clear-data').disabled = !state.snapshot; }
+      if (token === generation) { portfolioLoading = false; section.removeAttribute('aria-busy'); load.disabled = false; $('clear-data').disabled = !state.snapshot; }
     }
   }
-  select.addEventListener('change', run);
   load.addEventListener('click', run);
   void run();
-  return { cancel };
+  return { cancel, clearContext() {
+    say('The private database is retained, but is not loaded in this browser workspace. Reload portfolio to reopen latest recorded balances and separate historical evidence.');
+  } };
 }

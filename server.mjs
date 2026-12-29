@@ -19,7 +19,7 @@ const assets = new Map([
   ['/src/ui/connection.mjs', ['src/ui/connection.mjs', 'text/javascript; charset=utf-8']],
   ['/src/ui/private-ledger.mjs', ['src/ui/private-ledger.mjs', 'text/javascript; charset=utf-8']],
   ['/openapi/upstream.json', ['openapi/upstream.json', 'application/json; charset=utf-8']],
-  ['/vendor/echarts.esm.min.js', ['node_modules/echarts/dist/echarts.esm.min.js', 'text/javascript; charset=utf-8']],
+  ['/vendor/recharts-runtime.mjs', ['vendor/recharts-runtime.mjs', 'text/javascript; charset=utf-8']],
   ['/vendor/oriz-theme.css', ['vendor/oriz-theme.css', 'text/css; charset=utf-8']],
 ]);
 export function createAppServer() {

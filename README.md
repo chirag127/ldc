@@ -10,7 +10,7 @@ Requires Node 24+. Install the pinned frontend dependencies with `npm ci --ignor
 - `npm run build`: allowlisted static assets in `dist/`; runtime files are excluded.
 - `python web_server.py --port 4179`: authenticated local API bridge and website at `http://127.0.0.1:4179`.
 
-The frontend uses native ES modules and locally bundled ECharts. Static hosting does not run Python or synchronize accounts. A static build is suitable for a root/custom-domain static host; its absolute asset paths need adjustment for a subdirectory deployment. No deployment or DNS change is enabled.
+The frontend uses native ES modules and a locally bundled React/Recharts chart renderer. Related charts are grouped in compact responsive cards, with accessible underlying tables. Static hosting does not run Python or synchronize accounts. A static build is suitable for a root/custom-domain static host; its absolute asset paths need adjustment for a subdirectory deployment. Deployment and DNS changes require separate authorization.
 
 The website consumes the canonical ORIZ distributable at `vendor/oriz-theme.css`, loaded before `src/styles.css` and included in the static build. Keep that vendored distributable intact; refresh it from the upstream ORIZ theme rather than maintaining a second token palette. Application styles use its semantic colors, fonts, and radii. Compact typography keeps body text at `1rem` with a `100%` root size, smaller heading scales, and tighter spacing rather than shrinking the user's browser font preference. Controls retain visible focus styling and touch-sized targets.
 
@@ -60,15 +60,25 @@ Schema sources: Cloudflare's [origin parameters / Access settings](https://devel
 
 ## Analysis and automation
 
-### Protected saved datasets
+### One protected portfolio database
 
-The API-backed website can retain the authorized November and October datasets on the protected Oracle VPS, outside published web assets. Configure the bridge with an explicit `--dataset-dir` pointing outside the static root. Source records stay on the protected backend; the normalized snapshot and its separately bound private identity envelope are distinct files. Never place either file, raw records, or provenance in public Git, static assets, or CI artifacts.
+The API-backed website reads one private SQLite portfolio database on the protected Oracle VPS, outside published web assets. Configure the bridge with `--portfolio-db` and an absolute database path outside the static root. The database retains original capture payloads, matching private identities, provenance, and capture-scoped observations. Never place this database, raw records, or provenance in public Git, static assets, or CI artifacts.
 
-The Saved datasets control near the portfolio filters loads November by default (October only if November is unavailable). Refresh automatically reloads the selected saved dataset; only its allowlisted dataset ID may be remembered in `sessionStorage`, never financial records or identities. November and October remain independently selectable snapshots and are never implicitly merged. Saved analysis starts at the snapshot's capture date, not today's date. Both the snapshot and matching identity envelope must validate before replacing current browser data; a failed identity load leaves the previous data unchanged and reports an error.
+The Portfolio database control automatically loads the latest recorded balances and historical evidence into one workspace. There is no month picker. Refresh reloads the database; Reload portfolio explicitly refreshes the workspace. Both current and historical snapshot/identity pairs must validate before replacing browser data. A failed load leaves the previous workspace unchanged.
 
-The browser uses only authenticated, same-origin `GET /api/datasets`, `/api/datasets/{id}/snapshot`, and `/api/datasets/{id}/identity`. Hosted requests require the existing verified Cloudflare Access boundary; local requests require browser pairing. These reads serve stored files and never call the upstream API. Snapshot responses are limited to 5 MiB and separate identity responses to 10 MiB. Static hosting never requests these endpoints and continues to support manual in-memory imports only.
+One database does not mean summing overlapping captures. Current balances use the latest capture only; older outcomes and repayment evidence remain clearly dated. Source IDs are preserved, but snapshot-local observation IDs do not establish cross-date loan identity. No fuzzy matching by name, amount, or date is performed. Missing identifiers, cash flows, and completeness evidence remain unknown.
 
-Manual import replaces the current browser selection without uploading it. Clear session cancels pending saved loads and removes browser data, not the protected backend files; a later refresh loads saved data again. Switching selections or starting a manual import cancels stale loads. Private identities remain separate from snapshot/report exports, while exact source loan IDs retained by snapshots remain private account data.
+Hosted reads require the existing verified Cloudflare Access boundary; local reads require browser pairing. Database reads never call the upstream API. Snapshot responses are limited to 5 MiB and separate identity responses to 10 MiB. Static hosting continues to support manual in-memory imports only.
+
+Manual import clears the database context in the browser without uploading records. Clear session cancels pending loads and removes browser data, not the protected database; a later refresh loads it again. Private identities remain separate from snapshot/report exports, while exact source loan IDs retained by snapshots remain private account data.
+
+To migrate existing authorized captures, place each generation's original `snapshot.json` and `identity.json`, plus `provenance.json` when available, under `november/` and `october/` in one private input directory outside the web root. Missing provenance remains explicitly unknown. Create a separate private output directory first, then run:
+
+```sh
+python scripts/migrate-portfolio.py --dataset-dir /private/captures --output /private/portfolio/portfolio.sqlite
+```
+
+Migration and bridge startup require Node for the existing normalization and exact-identity validators, and Python SQLite support for `deserialize`. Migration refuses an existing output, retains original payload bytes and capture-scoped observations, and publishes atomically. Exit code 2 means publication occurred but final cleanup or durability confirmation failed: inspect the existing output rather than retrying or overwriting it. Keep original captures as private backups. Launch the web bridge with `--portfolio-db /private/portfolio/portfolio.sqlite`. The authenticated API exposes `/api/portfolio` and `/api/portfolio/{current,history}/{snapshot,identity}`; old dataset routes are removed. The service pins a validated database image at startup, so replacing the database requires restarting only the LDC service.
 
 ### Import and explicitly reconcile selected parts
 
@@ -93,7 +103,7 @@ Snapshot and report downloads are **private account artifacts, never public arti
 
 The Overview presents descriptive insight cards for reported principal, receipts, fees, earnings, outstanding exposure, principal recovery, delinquency coverage, usable funding history, closed-loan XIRR, and eligible observed NPA labels. Cards and charts use the **current filtered loan scope** and expose missing-input limitations. Partial monetary totals use known values only; missing does not mean zero. Mixed currencies, including a mix of specified and unspecified currencies, disable monetary results rather than applying an assumed conversion. If all currencies are unspecified, the source must establish common units before interpreting amounts.
 
-The searchable chart catalog matches titles, descriptions, and categories and displays at most 12 panels per page. Chart search and category filters select charts, not loans. Available views cover receipts, actual cash flows, exposure and concentration, supplied DPD, APR and tenure, disbursement cohorts, approved financial/risk attributes, field coverage, and observed outcomes. Largest-exposure charts show at most 20 loans; earnings charts show at most 20 values (the ten highest and ten lowest when needed). Missing or suppressed data is identified rather than replaced with synthetic series. Loan concentration is not borrower concentration.
+Keyboard-accessible category tabs present a deliberately curated set of useful exposure, recovery, risk, historical-outcome, and coverage charts. Tabs organize questions rather than increasing the chart count. Historical charts use their own dated capture, never current balances. Every chart retains an accessible underlying table. Missing or suppressed data is identified rather than replaced with synthetic series. Loan concentration is not borrower concentration.
 
 The analysis date cuts off actual cash flows and eligible outcome observations; it does **not** reconstruct historical balances or age supplied DPD. XIRR uses actual dated signed cash flows and ACT/365, with a funding outflow on or before the first receipt for every included loan. Missing funding histories, ambiguous cash-flow signs or roots, and incompatible currencies make it unavailable. Forecasts, quoted APR, and underwriting heuristics are not actual returns; outstanding balances are not fabricated terminal cash flows. Open-loan cash-flow returns describe incomplete loan lives, not total investment performance.
 
@@ -101,7 +111,7 @@ Observed NPA comparisons require an explicit boolean NPA label, a valid observat
 
 NPA rates divide observed NPA loans by **known eligible outcomes**, not all loans in a group. NPA counts and rates are suppressed below 10 known outcomes, including overall, cohort, and demographic results; total and label-coverage counts remain visible. Unknown demographic labels form a separate group. Suppression is a display safeguard, not an anonymization or publication guarantee. These are descriptive associations, not causal evidence, borrower rankings, or lending advice: selection, follow-up duration, and label coverage can differ between groups.
 
-The comparison catalog generates dimension/metric views only when supplied data supports them, with unavailable combinations reported rather than filled with synthetic values. It has no promised 100-chart quota. Comparisons cover supplied status, disbursement month, tenure, APR, credit-score and risk bands, and coarse demographics. Each comparison displays at most 24 groups, combining excess groups rather than discarding their rows and retaining missing labels separately.
+The analysis engine retains supported dimension/metric comparisons for offline research; the main workspace displays only the curated useful subset. There is no chart-count target. Each comparison displays at most 24 groups, combining excess groups rather than discarding their rows and retaining missing labels separately.
 
 Recovery, receipts, earnings, interest, and fee ratios use ratios of sums on the same matched rows, not averages of individual loan ratios. Only finite numerators and finite strictly positive denominators qualify. Signed losses and rebates are preserved, and fees are not deducted again from supplied net amounts. These snapshot ratios are not annualized returns or forecasts. Historical comparisons do not identify a guaranteed optimal lending strategy or guarantee maximal future ROI.
 
@@ -139,7 +149,7 @@ Publish only reviewed source, synthetic fixtures, and documentation. `.runtime/`
 
 ### Standalone source packaging
 
-The intended public destination is [github.com/chirag127/ldc](https://github.com/chirag127/ldc). It is empty; this local LDC directory has no independent Git root. **Never publish the enclosing hub's Git history, repository metadata, or unrelated files.** Source publication must start from a sanitized standalone export, not a push from the current directory or an archive of its ancestor repository.
+The public source destination is [github.com/chirag127/ldc](https://github.com/chirag127/ldc). This local LDC directory has no independent Git root. **Never publish the enclosing hub's Git history, repository metadata, or unrelated files.** Source publication uses the separately authorized, sanitized standalone checkout, not a push from the current directory or an archive of its ancestor repository.
 
 Prepare a new empty staging directory outside the hub and copy only an explicitly reviewed file manifest: application and API source, dependency manifests and lockfiles, the canonical vendored theme, the source-inferred OpenAPI document, required build/launcher scripts, synthetic tests and fixtures, inert automation/deployment examples, and approved documentation and licensing files. Inspect individual files rather than recursively copying the workspace; reject symlinks or links escaping the selection. Exclude all `.git` metadata, installed dependencies, virtual environments, build output, private imports, account exports, borrower records, credentials, financial reports, and runtime state. The static asset build's allowlist produces a website bundle, not a complete standalone Python/MCP source package.
 

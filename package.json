@@ -8,10 +8,17 @@
   "engines": {"node": ">=24"},
   "scripts": {
     "start": "node server.mjs",
-    "build": "node scripts/build-static.mjs",
+    "build": "node scripts/build-chart-runtime.mjs && node scripts/build-static.mjs",
+    "build:charts": "node scripts/build-chart-runtime.mjs",
     "analyze": "node scripts/analyze-snapshot.mjs",
     "check": "node scripts/check.mjs",
     "test": "node --test tests/*.test.mjs"
   },
-  "dependencies": {"echarts": "6.1.0"}
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-is": "19.3.1",
+    "recharts": "3.11.3"
+  },
+  "devDependencies": {"esbuild": "0.28.2"}
 }

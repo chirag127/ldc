@@ -1,9 +1,9 @@
 import { compareDimension } from '../analysis.mjs';
 import { createPrivateLedger, parsePrivateCrosswalk, MAX_PRIVATE_IDENTITY_BYTES } from './private-ledger.mjs';
 import { parseImport } from '../imports.mjs';
-import { el, append, button, fmt, textValue, integer, table, panel, notice, pill, metric, pagination } from './dom.mjs';
+import { el, append, button, fmt, integer, table, panel, notice, pill, metric, pagination } from './dom.mjs';
 
-const SAVED_IDS = new Set(['november', 'october']);
+const MAX_SNAPSHOT_BYTES = 5 * 1024 * 1024;
 
 /** Read private responses incrementally; neither headers nor character counts establish a byte bound. */
 export async function readSavedResponse(response, maxBytes) {
@@ -37,68 +37,110 @@ export async function readSavedResponse(response, maxBytes) {
   } finally { reader.releaseLock(); }
 }
 
-export function parseSavedCatalogue(text) {
+export function parsePortfolioManifest(text) {
+  const invalid = () => { throw new Error('Portfolio manifest is invalid. Current data is unchanged.'); };
   let value;
-  try { value = JSON.parse(text); } catch { throw new Error('Saved dataset catalogue is invalid.'); }
-  if (!value || !Array.isArray(value.datasets) || value.datasets.length > 2
-    || value.datasets.some((entry) => !entry || !SAVED_IDS.has(entry.id) || typeof entry.label !== 'string' || !entry.label.trim() || entry.label.length > 80)
-    || new Set(value.datasets.map((entry) => entry.id)).size !== value.datasets.length
-    || (value.default !== null && !value.datasets.some((entry) => entry.id === value.default))
-    || (value.default === null && value.datasets.length)) throw new Error('Saved dataset catalogue is invalid.');
-  return { datasets: value.datasets.map(({ id, label }) => ({ id, label })), default: value.default };
+  try { value = JSON.parse(text); } catch { invalid(); }
+  const capture = (entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)
+      || typeof entry.capturedAt !== 'string'
+      || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?Z$/.test(entry.capturedAt)
+      || !Number.isFinite(Date.parse(entry.capturedAt))
+      || new Date(entry.capturedAt).toISOString().slice(0, 10) !== entry.capturedAt.slice(0, 10)
+      || !Number.isInteger(entry.rowCount) || entry.rowCount < 0 || entry.rowCount > 10_000) invalid();
+    return { capturedAt: new Date(entry.capturedAt).toISOString(), rowCount: entry.rowCount };
+  };
+  if (!value || value.ok !== true || !Array.isArray(value.limitations) || value.limitations.length > 32
+    || value.limitations.some((item) => typeof item !== 'string' || !item.trim() || item.length > 2000)) invalid();
+  const current = capture(value.current);
+  const history = value.history === null ? null : capture(value.history);
+  if (history && Date.parse(history.capturedAt) >= Date.parse(current.capturedAt)) invalid();
+  return { ok: true, current, history, limitations: value.limitations };
 }
 
-/** All-or-nothing preparation; cancellation also works with transports that ignore abort. */
-export function createSavedDatasetLoader({ enabled, fetcher = globalThis.fetch, commit }) {
+/** All-or-nothing workspace preparation; generation checks also cover transports ignoring abort. */
+export function createPortfolioLoader({ enabled, fetcher = globalThis.fetch, commit }) {
   let generation = 0;
   let controller = null;
   const cancel = () => { generation++; controller?.abort(); controller = null; };
   const request = async (path, maxBytes, signal) => readSavedResponse(await fetcher(path, {
     signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json' },
   }), maxBytes);
-  const begin = () => { cancel(); controller = new AbortController(); return { token: generation, signal: controller.signal }; };
   return {
     cancel,
-    async catalogue() {
-      if (!enabled) return null;
-      const { token, signal } = begin();
-      try {
-        const text = await request('/api/datasets', 16 * 1024, signal);
-        if (token !== generation) return null;
-        return parseSavedCatalogue(text);
-      } catch (error) { if (token !== generation) return null; throw error; }
-    },
-    async load(id) {
+    async load() {
       if (!enabled) return false;
-      const { token, signal } = begin();
-      try {
-        if (!SAVED_IDS.has(id)) throw new Error('Choose an available saved dataset.');
-        const snapshotText = await request(`/api/datasets/${id}/snapshot`, 5 * 1024 * 1024, signal);
-        if (token !== generation) return false;
+      cancel();
+      controller = new AbortController();
+      const token = generation;
+      const signal = controller.signal;
+      const pair = async (kind, expected) => {
+        const snapshotText = await request(`/api/portfolio/${kind}/snapshot`, MAX_SNAPSHOT_BYTES, signal);
+        if (token !== generation) return null;
         let snapshot;
         try {
           snapshot = parseImport(snapshotText);
-          if (!snapshot.capturedAt || snapshot.reconciliation) throw new Error();
-        } catch { throw new Error('Saved snapshot is invalid or lacks a single capture date. Current data is unchanged.'); }
-        let identityText;
-        try {
-          identityText = await request(`/api/datasets/${id}/identity`, MAX_PRIVATE_IDENTITY_BYTES, signal);
-          if (token !== generation) return false;
-          parsePrivateCrosswalk(identityText, snapshot);
-        } catch (error) {
-          if (token !== generation) return false;
-          throw new Error(`Private identity could not be loaded or matched. Current data is unchanged. ${error.message?.startsWith('Saved data access denied.') ? error.message : ''}`.trim());
-        }
+          if (snapshot.reconciliation || snapshot.capturedAt !== expected.capturedAt || snapshot.rows.length !== expected.rowCount) throw new Error();
+        } catch { throw new Error('Portfolio snapshot does not match its manifest. Current data is unchanged.'); }
+        const identityText = await request(`/api/portfolio/${kind}/identity`, MAX_PRIVATE_IDENTITY_BYTES, signal);
+        if (token !== generation) return null;
+        try { parsePrivateCrosswalk(identityText, snapshot); }
+        catch { throw new Error('Private identity could not be matched. Current data is unchanged.'); }
+        return { snapshot, identityText };
+      };
+      try {
+        const text = await request('/api/portfolio', 64 * 1024, signal);
         if (token !== generation) return false;
-        commit(snapshot, identityText, id);
+        const manifest = parsePortfolioManifest(text);
+        const current = await pair('current', manifest.current);
+        if (token !== generation) return false;
+        const history = manifest.history ? await pair('history', manifest.history) : null;
+        if (token !== generation) return false;
+        commit(current.snapshot, current.identityText, history, manifest);
+        controller = null;
         return true;
-      } catch (error) { if (token !== generation) return false; throw error; }
+      } catch (error) {
+        if (token !== generation) return false;
+        controller?.abort();
+        controller = null;
+        throw error;
+      }
     },
   };
 }
 
+// Each selection answers a different question; unavailable analyses are never replaced by filler.
+const PORTFOLIO_TABS = [
+  { id: 'overview', label: 'Overview & exposure', charts: ['status', 'open-closed', 'exposure', 'concentration'] },
+  { id: 'recoveries', label: 'Recoveries & returns', charts: ['receipts-fees', 'comparison-status-principalRecovery', 'cashflows', 'realized-xirr'] },
+  { id: 'risk', label: 'Risk', charts: ['overdue', 'apr', 'tenure', 'dimension-attributes.riskBand', 'risk-probability'] },
+  { id: 'history', label: 'Historical outcomes', charts: ['outcome-coverage', 'observed-outcomes', 'cohort-outcomes', 'demographic-ageBand', 'demographic-incomeBand'] },
+  { id: 'coverage', label: 'Coverage', charts: ['data-coverage'] },
+];
+
+/** Preserve the analyzer's IDs, titles, categories and evidence; never synthesize plots. */
+export function selectPortfolioCharts(result, tabId) {
+  const tab = PORTFOLIO_TABS.find((entry) => entry.id === tabId);
+  if (!tab) return [];
+  const available = new Map();
+  for (const chart of result?.charts || []) {
+    if (available.has(chart.id) || chart.unavailableReason) continue;
+    const labels = chart.option?.xAxis?.data || [];
+    if (labels.length && labels.every((label) => ['Missing', 'unknown'].includes(label))) continue;
+    const values = chart.option?.series || [];
+    if (values.some((series) => series.data?.some((value) => Number.isFinite(value)))) available.set(chart.id, chart);
+  }
+  return tab.charts.flatMap((id) => available.has(id) ? [available.get(id)] : []);
+}
+
 export function createPortfolioViews({ state, render, openImport, downloadTemplate, chartPanel }) {
   const privateLedger = createPrivateLedger({ state, render });
+  const historicalLedger = createPrivateLedger({ state: {
+    get snapshot() { return state.history?.snapshot || null; },
+    get rows() { return state.history?.snapshot.rows || []; },
+  }, render });
+  const clearPrivateLedger = () => { privateLedger.clear(); historicalLedger.clear(); };
+  const cancelPrivateLedgerImport = () => { privateLedger.cancel(); historicalLedger.cancel(); };
   function emptyState() {
     const node = el('section', 'empty-state');
     node.append(el('h2', '', 'Your portfolio story starts with your data'));
@@ -161,22 +203,16 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
   function scopeNote() {
     return `${integer.format(state.rows.length)} of ${integer.format(state.snapshot.rows.length)} imported loans in the current filtered scope · analysis as of ${state.filters.asOf}.`;
   }
-  function insightCards() {
-    const p = panel('Portfolio insights', scopeNote());
-    p.append(notice('Descriptive research only, not causal evidence or lending advice. Missing inputs remain unavailable; partial amounts use known source values only.', true));
-    if (!state.rows.length) {
-      p.append(notice('No loans match the current filters. Reset the portfolio filters to see insights.', true));
-      return p;
-    }
-    if (!state.result.insights?.length) {
-      p.append(notice('No additional insights are available from the supplied fields. Review data coverage below.', true));
+  function insightCards(ids, result = state.result, description = scopeNote()) {
+    const p = panel('Financial context', description);
+    const selected = (result.insights || []).filter((insight) => ids.includes(insight.id) && Number.isFinite(insight.value));
+    if (!selected.length) {
+      p.append(notice('These financial measures are unavailable from the supplied fields. Missing values are not zero.', true));
       return p;
     }
     const grid = el('div', 'metric-grid secondary');
-    for (const insight of state.result.insights) {
-      let value = textValue(insight.value);
-      if (insight.kind === 'percent') value = fmt(insight.value, '%');
-      else if (insight.kind === 'count' && Number.isFinite(insight.value)) value = integer.format(insight.value);
+    for (const insight of selected) {
+      const value = insight.kind === 'percent' ? fmt(insight.value, '%') : insight.kind === 'count' ? integer.format(insight.value) : fmt(insight.value);
       const units = insight.kind === 'currency' || insight.kind === 'money' ? 'Amounts in source units. ' : '';
       const card = metric(insight.title, value, `${units}${insight.note || ''}`);
       card.dataset.insightId = insight.id;
@@ -185,13 +221,49 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
     p.append(grid);
     return p;
   }
+  function financialInterpretation() {
+    const p = panel('What the current figures establish', scopeNote());
+    const values = new Map((state.result.insights || []).map((item) => [item.id, item.value]));
+    const principal = state.result.summary.invested;
+    const outstanding = state.result.summary.outstanding;
+    const received = values.get('principal-received');
+    const interest = values.get('interest-received');
+    const fees = values.get('fees');
+    const netReceived = values.get('net-received');
+    const differences = [];
+    if ([principal, received, outstanding].every(Number.isFinite)) {
+      differences.push(['Principal less principal received less outstanding', principal - received - outstanding]);
+    }
+    if ([netReceived, received, interest, fees].every(Number.isFinite)) {
+      differences.push(['Net receipts less (principal received + interest received − fees)', netReceived - (received + interest - fees)]);
+    }
+    if (differences.length) {
+      p.append(table(['Arithmetic comparison', 'Unexplained difference (source units)'], differences, 'Current capture arithmetic checks — not a loss calculation'));
+      p.append(el('p', 'rule-note', 'These are unexplained arithmetic differences between supplied aggregates, not realized losses, write-offs, or additional fees. Accounting definitions, timing, adjustments and matching field coverage are needed to reconcile them. Fees retain their supplied sign; this comparison does not deduct them again from reported net earnings.'));
+    } else p.append(notice('Reconciliation differences cannot be calculated from the available comparable aggregates. Missing inputs are not zero.', true));
+    const relevant = new Set(['amount', 'principalReceived', 'outstanding', 'interestReceived', 'fees', 'netReceived']);
+    const partial = state.result.coverage.filter((item) => relevant.has(item.field) && item.present < item.total);
+    if (partial.length) p.append(notice(`Some comparison inputs cover different subsets: ${partial.map((item) => `${item.field} ${item.present}/${item.total}`).join('; ')}. Differences between these partial totals cannot establish a portfolio-wide reconciliation.`, true));
+    const recovery = values.get('principal-recovery');
+    p.append(el('p', 'muted', Number.isFinite(recovery)
+      ? `Reported principal recovery is ${fmt(recovery, '%')} on matched supplied inputs. This describes principal receipts relative to supplied principal, not annualized yield or final investment performance.`
+      : 'Principal recovery is unavailable without matched supplied principal and receipt inputs. Receipt totals alone do not establish yield.'));
+    return p;
+  }
+  function historyScope() {
+    return state.history ? `Historical capture: ${state.history.snapshot.capturedAt} · ${integer.format(state.history.result.summary.count)} historical rows · separate from current balances. Current loan filters do not join captures.` : 'No historical capture is loaded.';
+  }
   function demographicComparisons() {
-    const p = panel('Demographic NPA comparisons', scopeNote());
+    const p = panel('Historical demographic NPA comparisons', historyScope());
+    if (!state.history) {
+      p.append(notice('Historical outcome evidence is unavailable. No outcomes are inferred from the current capture.', true));
+      return p;
+    }
     p.append(notice('Descriptive associations only: not causal evidence, borrower rankings, or lending advice. Demographics are not used in lending decision rules. Observation windows and outcome-label coverage may differ between groups.', true));
     p.append(el('p', 'muted', 'NPA rate = explicitly observed NPA loans / known outcomes in that group. Outcomes missing or not observed by the analysis date are excluded from the denominator, not counted as non-NPA. Unknown demographics remain a separate group. Groups with fewer than 10 known outcomes have NPA counts and rates suppressed; coverage counts remain visible.'));
-    const comparisons = state.result.demographicComparisons || [];
+    const comparisons = state.history.result.demographicComparisons || [];
     if (!comparisons.length) {
-      p.append(notice(state.rows.length ? 'No demographic comparisons are available from the supplied coarse demographic fields. Nothing is inferred from names or other personal data.' : 'No loans match the current filters. Reset the portfolio filters to compare observed outcomes.', true));
+      p.append(notice('No demographic comparisons are available from the historical coarse fields. Nothing is inferred from names or other personal data.', true));
       return p;
     }
     const labels = { ageBand: 'Age band', incomeBand: 'Income band', gender: 'Gender', borrowerType: 'Borrower type' };
@@ -202,115 +274,91 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
       group.suppressed ? 'Unavailable — suppressed' : group.npaCount,
       group.suppressed ? 'Unavailable — suppressed' : fmt(group.npaRate, '%'),
       group.suppressed ? 'Suppressed: fewer than 10 known outcomes' : 'Descriptive observed outcomes only',
-    ]), 'Demographic NPA comparisons — all groups in the filtered scope'));
+    ]), `Historical demographic NPA comparisons — ${state.history.snapshot.capturedAt}`));
     return p;
   }
-  function chartCatalog() {
-    const p = panel('Chart catalog', `${scopeNote()} Search and category filters below select charts, not loans. At most 12 chart panels are displayed per page.`);
-    if (!state.rows.length) {
-      p.append(notice('No loans match the current scope. Reset the portfolio filters or import loans to make charts available.', true));
-      return p;
-    }
-    const catalog = state.result.charts;
-    if (!catalog.length) {
-      p.append(notice('No charts are available for the supplied fields. Review data coverage; no synthetic charts are generated.', true));
-      return p;
-    }
-    const categoryOf = (chart) => (chart.category || 'Portfolio').toLocaleLowerCase();
-    const categories = [...new Set(catalog.map(categoryOf))].sort();
-    const categoryLabels = { coverage: 'Data coverage', cashflows: 'Cash flows', receipts: 'Receipts', exposure: 'Exposure', delinquency: 'Delinquency', cohorts: 'Cohorts', risk: 'Risk', outcomes: 'Observed outcomes', demographics: 'Demographics', portfolio: 'Portfolio' };
-    if (state.chartCategory !== 'all' && !categories.includes(state.chartCategory)) state.chartCategory = 'all';
-    const form = el('form', 'toolbar');
-    form.setAttribute('role', 'search');
-    form.setAttribute('aria-label', 'Search chart catalog');
-    const searchLabel = el('label', '', 'Search charts');
-    const search = el('input');
-    search.id = 'chart-search';
-    search.type = 'search';
-    search.value = state.chartSearch;
-    search.placeholder = 'Title, description, or category';
-    searchLabel.append(search);
-    const categoryLabel = el('label', '', 'Chart category');
-    const category = el('select');
-    category.id = 'chart-category';
-    for (const key of ['all', ...categories]) {
-      const option = el('option', '', key === 'all' ? 'All categories' : categoryLabels[key] || key);
-      option.value = key;
-      category.append(option);
-    }
-    category.value = state.chartCategory;
-    categoryLabel.append(category);
-    const rerenderCatalog = (focusId) => {
+  function categoryTabs() {
+    const node = el('section', 'portfolio-analysis');
+    if (!PORTFOLIO_TABS.some((tab) => tab.id === state.portfolioTab)) state.portfolioTab = 'overview';
+    const tabs = el('div', 'portfolio-tabs');
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', 'Portfolio analysis categories');
+    const activate = (id) => {
+      state.portfolioTab = id;
       render();
-      document.getElementById(focusId)?.focus();
+      document.getElementById(`portfolio-tab-${id}`)?.focus();
     };
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      state.chartSearch = search.value.trim();
-      state.chartCategory = category.value;
-      state.chartPage = 1;
-      rerenderCatalog('chart-search');
+    PORTFOLIO_TABS.forEach((tab, index) => {
+      const control = button(tab.label, () => activate(tab.id), 'button portfolio-tab');
+      control.id = `portfolio-tab-${tab.id}`;
+      control.setAttribute('role', 'tab');
+      control.setAttribute('aria-selected', String(tab.id === state.portfolioTab));
+      control.setAttribute('aria-controls', `portfolio-panel-${tab.id}`);
+      control.tabIndex = tab.id === state.portfolioTab ? 0 : -1;
+      control.addEventListener('keydown', (event) => {
+        let next;
+        if (event.key === 'ArrowRight') next = (index + 1) % PORTFOLIO_TABS.length;
+        if (event.key === 'ArrowLeft') next = (index + PORTFOLIO_TABS.length - 1) % PORTFOLIO_TABS.length;
+        if (event.key === 'Home') next = 0;
+        if (event.key === 'End') next = PORTFOLIO_TABS.length - 1;
+        if (next !== undefined) { event.preventDefault(); activate(PORTFOLIO_TABS[next].id); }
+      });
+      tabs.append(control);
     });
-    category.addEventListener('change', () => {
-      state.chartCategory = category.value;
-      state.chartSearch = search.value.trim();
-      state.chartPage = 1;
-      rerenderCatalog('chart-category');
-    });
-    const submit = el('button', 'button', 'Search charts');
-    submit.type = 'submit';
-    const reset = button('Reset chart filters', () => {
-      state.chartSearch = ''; state.chartCategory = 'all'; state.chartPage = 1;
-      rerenderCatalog('chart-search');
-    });
-    form.append(searchLabel, categoryLabel, submit, reset);
-    p.append(form);
-    const needle = state.chartSearch.toLocaleLowerCase();
-    const filtered = catalog.filter((chart) => (state.chartCategory === 'all' || categoryOf(chart) === state.chartCategory)
-      && (!needle || `${chart.title} ${chart.description || ''} ${categoryOf(chart)} ${categoryLabels[categoryOf(chart)] || ''}`.toLocaleLowerCase().includes(needle)));
-    const pages = Math.max(1, Math.ceil(filtered.length / 12));
-    state.chartPage = Math.max(1, Math.min(state.chartPage, pages));
-    const start = (state.chartPage - 1) * 12;
-    const count = el('p', 'muted', filtered.length ? `${integer.format(filtered.length)} matching charts of ${integer.format(catalog.length)} · showing ${start + 1}–${Math.min(start + 12, filtered.length)} · page ${state.chartPage} of ${pages}` : `No matching charts among ${integer.format(catalog.length)} available charts.`);
-    count.id = 'chart-results';
-    count.tabIndex = -1;
-    count.setAttribute('role', 'status');
-    p.append(count);
-    if (!filtered.length) {
-      p.append(notice('No charts match this search and category. Reset chart filters or use a broader search; your portfolio filters are unchanged.', true));
-      return p;
+    node.append(tabs);
+    for (const tab of PORTFOLIO_TABS) {
+      const content = el('div', 'portfolio-tabpanel');
+      content.id = `portfolio-panel-${tab.id}`;
+      content.setAttribute('role', 'tabpanel');
+      content.setAttribute('aria-labelledby', `portfolio-tab-${tab.id}`);
+      content.tabIndex = 0;
+      content.hidden = tab.id !== state.portfolioTab;
+      node.append(content);
+      if (content.hidden) continue;
+      const historical = tab.id === 'history';
+      const result = historical ? state.history?.result : state.result;
+      content.append(el('p', 'muted', historical ? historyScope() : `Current capture: ${state.snapshot.capturedAt || 'Not supplied'} · ${scopeNote()}`));
+      if (historical) {
+        content.append(notice('Historical outcomes are evidence from a separate capture, not current balances or a portfolio transition. Captures are never summed and no cross-capture loan identity is inferred.', true));
+        if (!state.history) {
+          content.append(notice('Historical evidence is unavailable. Importing current data does not establish past outcomes.', true));
+          continue;
+        }
+        content.append(insightCards(['outcome-coverage', 'observed-npa', 'observed-npa-count'], result, historyScope()));
+      } else if (tab.id === 'overview') content.append(financialInterpretation(), insightCards(['largest-exposure', 'effective-loans']));
+      else if (tab.id === 'recoveries') {
+        content.append(insightCards(['principal-received', 'interest-received', 'fees', 'net-received', 'principal-recovery']));
+        content.append(notice(Number.isFinite(result.summary.xirrPercent) ? 'Actual cash-flow XIRR uses supplied dated funding and receipts only, not forecasts or outstanding terminal values.' : 'Realized returns are unavailable without usable actual dated cash flows and an unambiguous XIRR. Receipt totals and recovery ratios are not annualized returns.', true));
+      } else if (tab.id === 'risk') content.append(insightCards(['overdue-rate', 'severe-dpd', 'dpd-coverage']));
+      const charts = selectPortfolioCharts(result, tab.id);
+      if (charts.length) {
+        const grid = el('div', 'chart-grid');
+        for (const chart of charts) grid.append(chartPanel(chart));
+        content.append(grid);
+      } else content.append(notice('No supported charts are available for this category from the supplied fields. Missing observations are not inferred.', true));
+      if (historical) {
+        content.append(demographicComparisons());
+        const ledger = panel('Historical private repayment evidence', historyScope());
+        ledger.append(notice('This private table covers only the historical capture. Its own filters do not change current balances or establish cross-capture borrower matches. Source repayment amounts are cumulative observations, not a dated investor payment ledger.', true), historicalLedger.view());
+        content.append(ledger);
+      }
+      if (tab.id === 'coverage') content.append(coverage(), importReport());
     }
-    const grid = el('div', 'chart-grid');
-    for (const chart of filtered.slice(start, start + 12)) grid.append(chartPanel(chart));
-    p.append(grid);
-    const pager = el('nav', 'pagination');
-    pager.setAttribute('aria-label', 'Chart catalog pages');
-    const previous = button('Previous charts', () => { state.chartPage--; rerenderCatalog('chart-results'); });
-    const next = button('Next charts', () => { state.chartPage++; rerenderCatalog('chart-results'); });
-    previous.disabled = state.chartPage <= 1;
-    next.disabled = state.chartPage >= pages;
-    pager.append(previous, el('span', '', `Page ${state.chartPage} of ${pages}`), next);
-    p.append(pager);
-    return p;
+    return node;
   }
   function overviewView() {
     if (!state.snapshot) return append(el('div'), emptyState(), steps());
     const node = el('div');
     const s = state.result.summary;
     node.append(append(el('div', 'metric-grid'),
+      metric('Loans in scope', integer.format(s.count), `${s.openCount} open · ${s.closedCount} closed · current capture only`),
       metric('Invested principal', fmt(s.invested), coverageNote('amount', 'Known imported amounts · source units')),
       metric('Outstanding', fmt(s.outstanding), coverageNote('outstanding', 'Known imported outstanding · source units')),
-      metric('Net earned', fmt(s.netEarned), coverageNote('netEarned', 'Known imported net earnings · source units')),
-      metric('Actual cash-flow XIRR', fmt(s.xirrPercent, '%'), 'Actual dated flows only · not a forecast')));
-    node.append(append(el('div', 'metric-grid secondary'),
-      metric('Loans in scope', integer.format(s.count), `${s.openCount} open · ${s.closedCount} closed`),
-      metric('Closed-loan XIRR', fmt(s.closedXirrPercent, '%'), 'Closed subset · actual dated flows only'),
-      metric('Overdue loans', textValue(s.overdueCount), coverageNote('daysPastDue', 'Known days-past-due observations')),
-      metric('Concentration HHI', fmt(s.concentrationHHI), 'Imported amount concentration index')));
-    node.append(notice('Research only. No returns guarantee. Amounts use the source’s units; do not mix currencies. XIRR is unavailable when actual flows are missing, invalid, or ambiguous. It is not an expected yield.', true));
-    if (!state.snapshot.complete || state.result.coverage.some((c) => c.present < c.total)) node.append(notice('Coverage warning: this snapshot is incomplete or has missing fields. Displayed totals can be partial. Check the coverage panel before drawing conclusions.'));
+      metric('Net earned', fmt(s.netEarned), coverageNote('netEarned', 'Known imported net earnings · source units'))));
+    node.append(notice('Research only. No returns guarantee. Amounts use source units; do not mix currencies. Current balances and historical outcome evidence remain separate.', true));
+    if (!state.snapshot.complete || state.result.coverage.some((c) => c.present < c.total)) node.append(notice('Coverage warning: this snapshot is incomplete or has missing fields. Displayed totals can be partial. Check the Coverage tab before drawing conclusions.'));
     if (!state.rows.length) node.append(notice('No loans match this scope. Reset filters or import a snapshot with loans.', true));
-    node.append(insightCards(), chartCatalog(), demographicComparisons(), coverage(), importReport());
+    node.append(categoryTabs());
     return node;
   }
   function loansView() {
@@ -362,5 +410,5 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
     return node;
   }
 
-  return { emptyState, overviewView, loansView, exploreView, clearPrivateLedger: privateLedger.clear, cancelPrivateLedgerImport: privateLedger.cancel, replacePrivateLedger: privateLedger.replace };
+  return { emptyState, overviewView, loansView, exploreView, clearPrivateLedger, cancelPrivateLedgerImport, replacePrivateLedger: privateLedger.replace, replaceHistoricalPrivateLedger: historicalLedger.replace };
 }
