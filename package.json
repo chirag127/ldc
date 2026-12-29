@@ -1,0 +1,17 @@
+{
+  "name": "ldc",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "description": "Private local LenDenClub analysis workspace",
+  "engines": {"node": ">=24"},
+  "scripts": {
+    "start": "node server.mjs",
+    "build": "node scripts/build-static.mjs",
+    "analyze": "node scripts/analyze-snapshot.mjs",
+    "check": "node scripts/check.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {"echarts": "6.1.0"}
+}

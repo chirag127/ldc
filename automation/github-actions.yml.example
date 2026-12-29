@@ -1,0 +1,19 @@
+# Inert: outside .github/workflows and not a .yml file. Review before copying.
+# Manual-only synthetic exercise; no schedules, secrets, or artifact uploads.
+name: Offline synthetic analysis
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - run: mkdir -p .job-output
+      - run: node scripts/analyze-snapshot.mjs --input automation/synthetic-snapshot.json --output .job-output/report.json --as-of 2025-01-01

@@ -1,0 +1,19 @@
+# PREPARED ONLY: not installed, validated, or activated.
+# Populate locally with the approved dedicated tunnel UUID, credential-file path,
+# Zero Trust team name, and this Access application's AUD tag before activation.
+# Do not commit the populated configuration or tunnel credentials.
+# Do not replace or mutate a shared tunnel configuration with this example.
+tunnel: "REPLACE_WITH_DEDICATED_TUNNEL_UUID"
+credentials-file: /etc/cloudflared/ldc-tunnel.json
+
+ingress:
+  - hostname: ldc.chirag127.com
+    service: http://127.0.0.1:4179
+    originRequest:
+      httpHostHeader: ldc.chirag127.com
+      access:
+        required: true
+        teamName: "REPLACE_WITH_ZERO_TRUST_TEAM_NAME"
+        audTag:
+          - "REPLACE_WITH_LDC_ACCESS_APPLICATION_AUD_TAG"
+  - service: http_status:404

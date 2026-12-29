@@ -1,0 +1,2352 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "LenDenClub upstream API — unofficial source-inferred description",
+    "version": "0.1.0",
+    "description": "Community reconstruction from supplied API_REFERENCE.md and Python client source, not an official published LenDenClub specification. All operations, validation rules and response fields are unverified against the live service. An observed OTP success followed by a 401 on a read does not establish API compatibility. This document describes a bounded supplied-client request profile, not every upstream capability. Unsupported financial writes, email dispatch, local credential storage and source-code fallback identities are excluded. Never put real credentials or personal data in this document or generated examples."
+  },
+  "servers": [
+    {
+      "url": "https://investor-api.lendenclub.com/api",
+      "description": "Upstream address named in the supplied sources; not a claim of availability or authorized access."
+    }
+  ],
+  "tags": [
+    {
+      "name": "Read operations",
+      "description": "Source-evidenced reads, including POST queries and calculations without financial writes."
+    },
+    {
+      "name": "Authentication",
+      "description": "Explicitly authorized side-effecting session and SMS operations, separate from reads."
+    }
+  ],
+  "x-evidence": {
+    "status": "source-inferred",
+    "sources": [
+      "API_REFERENCE.md",
+      "lendenclub-mcp/lenden_client.py",
+      "lendenclub-mcp/mcp_app_server.py"
+    ],
+    "liveVerified": false,
+    "scope": "Supplied source code and reverse-engineered reference only; no official endorsement or live validation.",
+    "responseFieldPolicy": "Inferred response properties are optional, unconstrained where unknown, and never required.",
+    "paginationPolicy": "start >= 0 and 1 <= page_size <= 20 reflect client clamps only. No maximum total page count or start offset is evidenced; callers must separately bound automation."
+  },
+  "x-unverified": true,
+  "x-source-conflicts": [
+    "API_REFERENCE.md lists POST only. LenDenClient.get_repayment_summary uses GET with no body when extra is absent or empty, and POST with identity merged with extra otherwise. Both source-evidenced variants are recorded; neither is confirmed live."
+  ],
+  "x-request-context": {
+    "origin": "https://app.lendenclub.com",
+    "referer": "https://app.lendenclub.com/",
+    "description": "Origin and Referer are set by the supplied client. Their upstream necessity is unverified; browsers control these headers."
+  },
+  "security": [
+    {
+      "LdcKey": [],
+      "TokenAuth": []
+    }
+  ],
+  "paths": {
+    "/ios/retail-investor/v5/web/account-status": {
+      "get": {
+        "operationId": "getAccountStatus",
+        "summary": "Read account status",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_account_status"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/InvestorId"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerCode"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerId"
+          }
+        ]
+      }
+    },
+    "/ims/retail-investor/v5/web/account-balance": {
+      "get": {
+        "operationId": "getAccountBalance",
+        "summary": "Read account balance",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_wallet_balance"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/InvestorId"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerCode"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerId"
+          }
+        ]
+      }
+    },
+    "/ims/retail-investor/v5/web/wallet-details": {
+      "get": {
+        "operationId": "getWalletDetails",
+        "summary": "Read wallet details",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_wallet_balance"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/InvestorId"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerCode"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerId"
+          }
+        ]
+      }
+    },
+    "/ims/retail-investor/v5/web/other-portfolio": {
+      "get": {
+        "operationId": "getOtherPortfolio",
+        "summary": "Read other portfolio",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_other_portfolio"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/InvestorId"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerCode"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerId"
+          }
+        ]
+      }
+    },
+    "/ims/retail-investor/v6/web/portfolio": {
+      "post": {
+        "operationId": "getPortfolioSummary",
+        "summary": "Read portfolio summary",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_portfolio_summary"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "Source-inferred request body; unknown properties are preserved. Examples, if present, are synthetic and must not be sent to real accounts.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortfolioRequest"
+              },
+              "examples": {
+                "synthetic": {
+                  "summary": "Synthetic, non-production values; never execute as real account data",
+                  "value": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ims/retail-investor/v7/web/portfolio-loan-list": {
+      "post": {
+        "operationId": "getPortfolioLoans",
+        "summary": "Read portfolio loans",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_portfolio_loans"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "Source-inferred request body; unknown properties are preserved. Examples, if present, are synthetic and must not be sent to real accounts.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortfolioLoansRequest"
+              },
+              "examples": {
+                "synthetic": {
+                  "summary": "Synthetic, non-production values; never execute as real account data",
+                  "value": {
+                    "investor_id": "SYNTHETIC_INVESTOR",
+                    "partner_code": "LDC",
+                    "partner_id": "",
+                    "loan_type": "OPEN",
+                    "start": 0,
+                    "page_size": 20,
+                    "investment_type": "MANUAL_LENDING"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ims/retail-investor/v7/web/available-loans": {
+      "post": {
+        "operationId": "getAvailableLoans",
+        "summary": "Read available loans",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_available_loans"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "Source-inferred request body; unknown properties are preserved. Examples, if present, are synthetic and must not be sent to real accounts.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AvailableLoansRequest"
+              },
+              "examples": {
+                "synthetic": {
+                  "summary": "Synthetic, non-production values; never execute as real account data",
+                  "value": {
+                    "investor_id": "SYNTHETIC_INVESTOR",
+                    "partner_code": "LDC",
+                    "partner_id": "",
+                    "start": 0,
+                    "page_size": 10,
+                    "filters": [],
+                    "sort_by": [],
+                    "loan_ids": []
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ims/retail-investor/v5/web/available-loan-filters": {
+      "get": {
+        "operationId": "getAvailableLoanFilters",
+        "summary": "Read available-loan filters",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_available_loan_filters"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/InvestorId"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerCode"
+          }
+        ]
+      }
+    },
+    "/ims/retail-investor/v5/web/available-loan-details": {
+      "get": {
+        "operationId": "getAvailableLoanDetails",
+        "summary": "Read available-loan details",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_loan_details"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/InvestorId"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerCode"
+          },
+          {
+            "$ref": "#/components/parameters/LoanId"
+          },
+          {
+            "name": "check_platform_fee",
+            "in": "query",
+            "required": false,
+            "description": "Whether to check platform fee. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+            "schema": {
+              "type": "string",
+              "description": "Client serializes the flag in lowercase. Source-inferred; upstream validation and representation are unverified.",
+              "x-unverified": true,
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "true"
+            },
+            "x-evidence": {
+              "status": "source-inferred",
+              "sources": [
+                "lendenclub-mcp/lenden_client.py"
+              ],
+              "liveVerified": false
+            },
+            "x-unverified": true
+          }
+        ]
+      }
+    },
+    "/ims/retail-investor/v6/web/borrower-details": {
+      "get": {
+        "operationId": "getBorrowerDetails",
+        "summary": "Read borrower details",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_loan_details"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/InvestorId"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerCode"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerId"
+          },
+          {
+            "$ref": "#/components/parameters/LoanId"
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Loan source. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+            "schema": {
+              "type": "string",
+              "description": "Client source selector. Source-inferred; upstream validation and representation are unverified.",
+              "x-unverified": true,
+              "default": "MANUAL_LENDING"
+            },
+            "x-evidence": {
+              "status": "source-inferred",
+              "sources": [
+                "lendenclub-mcp/lenden_client.py"
+              ],
+              "liveVerified": false
+            },
+            "x-unverified": true
+          },
+          {
+            "name": "is_upcoming_investments_details",
+            "in": "query",
+            "required": false,
+            "description": "Client upcoming-investment flag. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+            "schema": {
+              "type": "string",
+              "description": "Client emits a capitalized string False. Source-inferred; upstream validation and representation are unverified.",
+              "x-unverified": true,
+              "const": "False"
+            },
+            "x-evidence": {
+              "status": "source-inferred",
+              "sources": [
+                "lendenclub-mcp/lenden_client.py"
+              ],
+              "liveVerified": false
+            },
+            "x-unverified": true
+          }
+        ]
+      }
+    },
+    "/ims/retail-investor/v5/web/bulk-lending/calculate-illustrative-returns": {
+      "post": {
+        "operationId": "calculateIllustrativeReturns",
+        "summary": "Calculate illustrative returns without placing an investment",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.calculate_illustrative_returns"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "Source-inferred request body; unknown properties are preserved. Examples, if present, are synthetic and must not be sent to real accounts.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IllustrativeReturnsRequest"
+              },
+              "examples": {
+                "synthetic": {
+                  "summary": "Synthetic, non-production values; never execute as real account data",
+                  "value": {
+                    "investor_id": "SYNTHETIC_INVESTOR",
+                    "partner_code": "LDC",
+                    "selected_amount": 100,
+                    "loan_roi_data": [
+                      {
+                        "loan_roi": 10
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ims/retail-investor/v7/web/orders/order-list": {
+      "get": {
+        "operationId": "getOrders",
+        "summary": "Read orders",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_orders"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/InvestorId"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerCode"
+          },
+          {
+            "$ref": "#/components/parameters/PartnerId"
+          },
+          {
+            "$ref": "#/components/parameters/Start"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Order status filter. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+            "schema": {
+              "type": "string",
+              "description": "Client maps ALL to an empty string. Source-inferred; upstream validation and representation are unverified.",
+              "x-unverified": true
+            },
+            "x-evidence": {
+              "status": "source-inferred",
+              "sources": [
+                "lendenclub-mcp/lenden_client.py"
+              ],
+              "liveVerified": false
+            },
+            "x-unverified": true
+          },
+          {
+            "name": "investment_type",
+            "in": "query",
+            "required": false,
+            "description": "Optional investment type. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+            "schema": {
+              "type": "string"
+            },
+            "x-evidence": {
+              "status": "source-inferred",
+              "sources": [
+                "lendenclub-mcp/lenden_client.py"
+              ],
+              "liveVerified": false
+            },
+            "x-unverified": true
+          }
+        ]
+      }
+    },
+    "/ims/retail-investor/v7/web/orders/loan-list": {
+      "get": {
+        "operationId": "getOrderLoans",
+        "summary": "Read loans for one order",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_orders"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "query",
+            "required": true,
+            "description": "Order identifier. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+            "schema": {
+              "type": "string"
+            },
+            "x-evidence": {
+              "status": "source-inferred",
+              "sources": [
+                "lendenclub-mcp/lenden_client.py"
+              ],
+              "liveVerified": false
+            },
+            "x-unverified": true
+          },
+          {
+            "$ref": "#/components/parameters/Start"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "name": "is_order_summary",
+            "in": "query",
+            "required": false,
+            "description": "Summary flag. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+            "schema": {
+              "type": "string",
+              "description": "Client emits the lowercase string true. Source-inferred; upstream validation and representation are unverified.",
+              "x-unverified": true,
+              "const": "true"
+            },
+            "x-evidence": {
+              "status": "source-inferred",
+              "sources": [
+                "lendenclub-mcp/lenden_client.py"
+              ],
+              "liveVerified": false
+            },
+            "x-unverified": true
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Optional order status; ALL maps to omitted status. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+            "schema": {
+              "type": "string"
+            },
+            "x-evidence": {
+              "status": "source-inferred",
+              "sources": [
+                "lendenclub-mcp/lenden_client.py"
+              ],
+              "liveVerified": false
+            },
+            "x-unverified": true
+          }
+        ]
+      }
+    },
+    "/ims/retail-investor/v8/web/repayment-summary": {
+      "get": {
+        "operationId": "getRepaymentSummary",
+        "summary": "Read repayment summary without extra filters",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "API_REFERENCE.md lists POST only. LenDenClient.get_repayment_summary uses GET with no body when extra is absent or empty, and POST with identity merged with extra otherwise. Both source-evidenced variants are recorded; neither is confirmed live.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_repayment_summary"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "x-source-conflicts": [
+          "API_REFERENCE.md lists POST only. LenDenClient.get_repayment_summary uses GET with no body when extra is absent or empty, and POST with identity merged with extra otherwise. Both source-evidenced variants are recorded; neither is confirmed live."
+        ]
+      },
+      "post": {
+        "operationId": "queryRepaymentSummary",
+        "summary": "Read repayment summary with extra filters",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "API_REFERENCE.md lists POST only. LenDenClient.get_repayment_summary uses GET with no body when extra is absent or empty, and POST with identity merged with extra otherwise. Both source-evidenced variants are recorded; neither is confirmed live.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_repayment_summary"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "x-source-conflicts": [
+          "API_REFERENCE.md lists POST only. LenDenClient.get_repayment_summary uses GET with no body when extra is absent or empty, and POST with identity merged with extra otherwise. Both source-evidenced variants are recorded; neither is confirmed live."
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Source-inferred request body; unknown properties are preserved. Examples, if present, are synthetic and must not be sent to real accounts.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepaymentRequest"
+              },
+              "examples": {
+                "synthetic": {
+                  "summary": "Synthetic, non-production values; never execute as real account data",
+                  "value": {
+                    "investor_id": "SYNTHETIC_INVESTOR",
+                    "partner_code": "LDC",
+                    "partner_id": ""
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ims/retail-investor/v7/web/transactions-list": {
+      "post": {
+        "operationId": "getTransactions",
+        "summary": "Read transactions without sending email",
+        "tags": [
+          "Read operations"
+        ],
+        "description": "Source-inferred upstream read operation. Not live-verified; request and response compatibility remain unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Key Read-Only Endpoints",
+            "lendenclub-mcp/lenden_client.py#LenDenClient.get_transactions"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": true,
+        "x-side-effects": {
+          "kind": "none-evidenced",
+          "description": "No financial mutation is requested by the supplied read client; actual upstream behavior remains unverified."
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "Source-inferred request body; unknown properties are preserved. Examples, if present, are synthetic and must not be sent to real accounts.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionsRequest"
+              },
+              "examples": {
+                "synthetic": {
+                  "summary": "Synthetic, non-production values; never execute as real account data",
+                  "value": {
+                    "investor_id": "SYNTHETIC_INVESTOR",
+                    "partner_code": "LDC",
+                    "partner_id": "",
+                    "start": 0,
+                    "page_size": 20,
+                    "send_email": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ios/common/generate-token": {
+      "post": {
+        "operationId": "refreshAccessToken",
+        "summary": "Refresh access token",
+        "tags": [
+          "Authentication"
+        ],
+        "description": "Separate, explicitly authorized authentication operation. Not read-only and not automatically retried. Source-inferred and live-unverified; successful authentication does not prove subsequent API access.",
+        "security": [
+          {
+            "LdcKey": [],
+            "RefreshKey": []
+          }
+        ],
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py#LenDenClient._try_refresh_token"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": false,
+        "x-side-effects": {
+          "kind": "issues-access-token",
+          "requiresExplicitConsent": true,
+          "automaticRetry": false
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        }
+      }
+    },
+    "/ios/retail-investor/v5/web/send-otp": {
+      "post": {
+        "operationId": "sendOtp",
+        "summary": "Send login OTP SMS",
+        "tags": [
+          "Authentication"
+        ],
+        "description": "Separate, explicitly authorized authentication operation. Not read-only and not automatically retried. Source-inferred and live-unverified; successful authentication does not prove subsequent API access.",
+        "security": [
+          {
+            "LdcKey": []
+          }
+        ],
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/mcp_app_server.py#app_send_otp"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": false,
+        "x-side-effects": {
+          "kind": "sends-sms-and-creates-challenge",
+          "requiresExplicitConsent": true,
+          "automaticRetry": false
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendOtpResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "Source-inferred request body; unknown properties are preserved. Examples, if present, are synthetic and must not be sent to real accounts.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendOtpRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ios/retail-investor/v5/web/verify-otp": {
+      "post": {
+        "operationId": "verifyOtp",
+        "summary": "Verify OTP and establish a session",
+        "tags": [
+          "Authentication"
+        ],
+        "description": "Separate, explicitly authorized authentication operation. Not read-only and not automatically retried. Source-inferred and live-unverified; successful authentication does not prove subsequent API access.",
+        "security": [
+          {
+            "LdcKey": [],
+            "VerificationKey": []
+          }
+        ],
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/mcp_app_server.py#app_verify_otp"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "x-read-only": false,
+        "x-side-effects": {
+          "kind": "consumes-otp-and-issues-session",
+          "requiresExplicitConsent": true,
+          "automaticRetry": false
+        },
+        "responses": {
+          "200": {
+            "description": "Source-inferred successful HTTP response; payload and application-level success are unverified. A 200 status alone need not mean application success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyOtpResponse"
+                }
+              }
+            },
+            "x-unverified": true
+          },
+          "default": {
+            "description": "Unverified upstream error or other response. Source handles HTTP errors (including 400, 401, 403 and 429), application success=0 and non-JSON payloads. No endpoint-specific error shape or retry guarantee is known.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-unverified": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "Source-inferred request body; unknown properties are preserved. Examples, if present, are synthetic and must not be sent to real accounts.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyOtpRequest"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "TokenAuth": {
+        "type": "http",
+        "scheme": "Token",
+        "description": "Authorization: Token <access_token>, NOT Bearer. Inferred from LenDenClient._auth_headers and API_REFERENCE.md; live validity unverified.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py#LenDenClient._auth_headers",
+            "API_REFERENCE.md#Authentication Model"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      },
+      "LdcKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-ldc-key",
+        "description": "Time-sensitive request key described by the supplied reference and client. Required together with the other scheme(s) in each security requirement. Treat as sensitive; do not reuse captured values or expose in examples.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "API_REFERENCE.md#Authentication Model",
+            "lendenclub-mcp/lenden_client.py#generate_x_ldc_key"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      },
+      "RefreshKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-lrt-key",
+        "description": "Sensitive refresh token used only by refreshAccessToken; do not log.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py#LenDenClient._try_refresh_token"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      },
+      "VerificationKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-lvc-key",
+        "description": "Sensitive pending challenge material read from sendOtp data.lvc_code by the source; used only by verifyOtp. Do not log.",
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/mcp_app_server.py#app_verify_otp"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      }
+    },
+    "parameters": {
+      "InvestorId": {
+        "name": "investor_id",
+        "in": "query",
+        "required": true,
+        "description": "Investor identity. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+        "schema": {
+          "$ref": "#/components/schemas/InvestorId"
+        },
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      },
+      "PartnerCode": {
+        "name": "partner_code",
+        "in": "query",
+        "required": true,
+        "description": "Partner code sent by the client. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+        "schema": {
+          "$ref": "#/components/schemas/PartnerCode"
+        },
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      },
+      "PartnerId": {
+        "name": "partner_id",
+        "in": "query",
+        "required": true,
+        "description": "Partner identity, including the empty string. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+        "schema": {
+          "$ref": "#/components/schemas/PartnerId"
+        },
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      },
+      "Start": {
+        "name": "start",
+        "in": "query",
+        "required": false,
+        "description": "Start offset. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+        "schema": {
+          "$ref": "#/components/schemas/Start"
+        },
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      },
+      "PageSize": {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "description": "Page size; the supplied GET methods default to 20. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+        "schema": {
+          "$ref": "#/components/schemas/PageSize"
+        },
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      },
+      "LoanId": {
+        "name": "loan_id",
+        "in": "query",
+        "required": true,
+        "description": "Loan identifier. Requiredness reflects this supplied-client profile, not a verified server requirement.",
+        "schema": {
+          "type": "string"
+        },
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      }
+    },
+    "schemas": {
+      "InvestorId": {
+        "type": "string",
+        "description": "Investor identity supplied to the client; do not infer it from an authentication failure. Source-inferred; upstream validation and representation are unverified.",
+        "x-unverified": true,
+        "minLength": 1
+      },
+      "PartnerCode": {
+        "type": "string",
+        "description": "Client uses LDC when partner_code is empty. Source-inferred; upstream validation and representation are unverified.",
+        "x-unverified": true,
+        "default": "LDC"
+      },
+      "PartnerId": {
+        "type": "string",
+        "description": "Client includes a partner_id, which may be empty. Source-inferred; upstream validation and representation are unverified.",
+        "x-unverified": true
+      },
+      "Start": {
+        "type": "integer",
+        "description": "Non-negative start offset produced by max(0, start) in the supplied client. No finite upper bound is evidenced. Source-inferred; upstream validation and representation are unverified.",
+        "x-unverified": true,
+        "minimum": 0,
+        "default": 0
+      },
+      "PageSize": {
+        "type": "integer",
+        "description": "Supplied client clamps page_size to 1 through 20; this is a client-side bound, not a verified server limit. Source-inferred; upstream validation and representation are unverified.",
+        "x-unverified": true,
+        "minimum": 1,
+        "maximum": 20
+      },
+      "StringIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Source-inferred list of identifiers; no upstream count limit is evidenced.",
+        "x-unverified": true
+      },
+      "UnknownObjects": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "description": "Object keys and their accepted values are unknown; preserve them.",
+        "x-unverified": true
+      },
+      "UnknownArray": {
+        "type": "array",
+        "items": {},
+        "description": "Item shape is unknown; preserve it.",
+        "x-unverified": true
+      },
+      "ReadResponse": {
+        "description": "Unverified JSON response. The supplied client examines success and message when the response is an object, but no response property or even an object envelope is guaranteed. Unknown data, fields and top-level JSON values are preserved.",
+        "properties": {
+          "success": {
+            "description": "Optional, unverified status indicator inspected by the client; type is not asserted.",
+            "x-unverified": true
+          },
+          "message": {
+            "description": "Optional, unverified diagnostic inspected by the client; type is not asserted.",
+            "x-unverified": true
+          },
+          "data": {
+            "description": "Unknown upstream payload; no financial fields are invented.",
+            "x-unverified": true
+          }
+        },
+        "additionalProperties": true,
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      },
+      "PortfolioRequest": {
+        "type": "object",
+        "description": "Source-inferred portfolio filters. An empty object is sent when all filters are omitted. No investor identity is sent by this client method.",
+        "properties": {
+          "investment_type": {
+            "type": "string",
+            "description": "Optional investment-type filter. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          },
+          "loan_type": {
+            "type": "string",
+            "description": "Optional loan-type filter. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          },
+          "tenure": {
+            "type": [
+              "string",
+              "integer"
+            ],
+            "description": "Client accepts a string or integer tenure; units and allowed values are unverified.",
+            "x-unverified": true
+          },
+          "order_status": {
+            "type": "string",
+            "description": "Optional order status. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          },
+          "order_id": {
+            "type": "string",
+            "description": "Optional order identifier. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          },
+          "order_ids": {
+            "$ref": "#/components/schemas/StringIds"
+          },
+          "product_breakdown": {
+            "type": "boolean",
+            "description": "Optional product breakdown flag. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          }
+        },
+        "additionalProperties": true,
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      },
+      "PortfolioLoansRequest": {
+        "type": "object",
+        "description": "Source-inferred portfolio-loan body. Required entries describe what the supplied client emits, not verified upstream requiredness.",
+        "properties": {
+          "investor_id": {
+            "$ref": "#/components/schemas/InvestorId"
+          },
+          "partner_code": {
+            "$ref": "#/components/schemas/PartnerCode"
+          },
+          "partner_id": {
+            "$ref": "#/components/schemas/PartnerId"
+          },
+          "start": {
+            "$ref": "#/components/schemas/Start"
+          },
+          "page_size": {
+            "$ref": "#/components/schemas/PageSize"
+          },
+          "loan_type": {
+            "type": "string",
+            "description": "Client normalizes ACTIVE or OPEN to OPEN, everything else to CLOSED. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true,
+            "enum": [
+              "OPEN",
+              "CLOSED"
+            ],
+            "default": "OPEN"
+          },
+          "investment_type": {
+            "type": "string",
+            "description": "Optional investment type. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true,
+            "default": "MANUAL_LENDING"
+          },
+          "scheme_id": {
+            "type": "string",
+            "description": "Optional scheme identifier. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          },
+          "order_ids": {
+            "$ref": "#/components/schemas/StringIds"
+          }
+        },
+        "additionalProperties": true,
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "required": [
+          "investor_id",
+          "partner_code",
+          "partner_id",
+          "loan_type",
+          "start",
+          "page_size"
+        ]
+      },
+      "AvailableLoansRequest": {
+        "type": "object",
+        "description": "Source-inferred available-loan body; client defaults page_size to 10 and filters, sort_by and loan_ids to empty arrays. Required entries describe client emission only.",
+        "properties": {
+          "investor_id": {
+            "$ref": "#/components/schemas/InvestorId"
+          },
+          "partner_code": {
+            "$ref": "#/components/schemas/PartnerCode"
+          },
+          "partner_id": {
+            "$ref": "#/components/schemas/PartnerId"
+          },
+          "start": {
+            "$ref": "#/components/schemas/Start"
+          },
+          "page_size": {
+            "$ref": "#/components/schemas/PageSize"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/UnknownObjects"
+          },
+          "sort_by": {
+            "$ref": "#/components/schemas/UnknownObjects"
+          },
+          "loan_ids": {
+            "$ref": "#/components/schemas/StringIds"
+          },
+          "collection_id": {
+            "type": "string",
+            "description": "Optional collection identifier. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          }
+        },
+        "additionalProperties": true,
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "required": [
+          "investor_id",
+          "partner_code",
+          "partner_id",
+          "start",
+          "page_size",
+          "filters",
+          "sort_by",
+          "loan_ids"
+        ]
+      },
+      "IllustrativeReturnsRequest": {
+        "type": "object",
+        "description": "Read-only illustrative calculation; not a lending instruction. Required entries describe the supplied client body only.",
+        "properties": {
+          "investor_id": {
+            "$ref": "#/components/schemas/InvestorId"
+          },
+          "partner_code": {
+            "$ref": "#/components/schemas/PartnerCode"
+          },
+          "selected_amount": {
+            "type": "number",
+            "description": "Illustrative selected amount; currency and admissible range are unverified. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          },
+          "loan_roi_data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "loan_roi": {
+                  "description": "Client renames an input roi key to loan_roi if loan_roi is absent. Type and units are unverified.",
+                  "x-unverified": true
+                }
+              },
+              "additionalProperties": true
+            },
+            "description": "Input objects passed through by the client; no required item fields are evidenced.",
+            "x-unverified": true
+          }
+        },
+        "additionalProperties": true,
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "required": [
+          "investor_id",
+          "partner_code",
+          "selected_amount",
+          "loan_roi_data"
+        ]
+      },
+      "RepaymentRequest": {
+        "type": "object",
+        "description": "Client POST merges identity with an arbitrary nonempty extra object. Extra may override identity keys; extra keys and server requirements are unknown. No required fields are asserted because callers can override identity with extra.",
+        "properties": {
+          "investor_id": {
+            "$ref": "#/components/schemas/InvestorId"
+          },
+          "partner_code": {
+            "$ref": "#/components/schemas/PartnerCode"
+          },
+          "partner_id": {
+            "$ref": "#/components/schemas/PartnerId"
+          }
+        },
+        "additionalProperties": true,
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      },
+      "TransactionsRequest": {
+        "type": "object",
+        "description": "Source-inferred read-only transactions request. Required entries reflect client emission only; email dispatch is excluded.",
+        "properties": {
+          "investor_id": {
+            "$ref": "#/components/schemas/InvestorId"
+          },
+          "partner_code": {
+            "$ref": "#/components/schemas/PartnerCode"
+          },
+          "partner_id": {
+            "$ref": "#/components/schemas/PartnerId"
+          },
+          "start": {
+            "$ref": "#/components/schemas/Start"
+          },
+          "page_size": {
+            "$ref": "#/components/schemas/PageSize"
+          },
+          "send_email": {
+            "type": "boolean",
+            "description": "The supplied read-only client always disables email dispatch. True is deliberately unsupported here. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true,
+            "const": false,
+            "default": false
+          },
+          "filters": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": true
+              },
+              {
+                "type": "array",
+                "items": {}
+              }
+            ],
+            "description": "Optional filter object or array passed through by the supplied client; inner shape is unknown.",
+            "x-unverified": true
+          },
+          "sort_by": {
+            "$ref": "#/components/schemas/UnknownArray"
+          }
+        },
+        "additionalProperties": true,
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "required": [
+          "investor_id",
+          "partner_code",
+          "partner_id",
+          "start",
+          "page_size",
+          "send_email"
+        ]
+      },
+      "SendOtpRequest": {
+        "type": "object",
+        "description": "Source-inferred OTP send body. Do not automatically retry: this may send an SMS.",
+        "properties": {
+          "mobile_number": {
+            "type": "string",
+            "description": "Mobile number for an explicitly authorized SMS authentication request. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true,
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": true,
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/mcp_app_server.py#app_send_otp"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "required": [
+          "mobile_number"
+        ]
+      },
+      "VerifyOtpRequest": {
+        "type": "object",
+        "description": "Source-inferred verify body. Required fields describe the supplied request only, not a verified upstream validation contract.",
+        "properties": {
+          "mobile_number": {
+            "type": "string",
+            "description": "Mobile number associated with the pending challenge. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true,
+            "writeOnly": true
+          },
+          "key": {
+            "type": "string",
+            "description": "User-provided OTP, stripped of surrounding whitespace by the source. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true,
+            "writeOnly": true
+          },
+          "device_type": {
+            "type": "string",
+            "description": "Client sends web. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          },
+          "device_name": {
+            "type": "string",
+            "description": "Client sends Chrome. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          },
+          "acceptance_timestamp": {
+            "type": "string",
+            "description": "Client sends a local unpadded timestamp such as 2026-1-2 3:4:5.6; timezone and server validation are unknown. Not asserted to be RFC 3339. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          },
+          "ip_address": {
+            "type": "string",
+            "description": "Client sends the literal web, not an IP address. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          },
+          "mac_address": {
+            "type": "string",
+            "description": "Client sends the literal web, not a MAC address. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          },
+          "app_version": {
+            "type": "string",
+            "description": "Source sends its browser version string; required version is unknown. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          },
+          "clevertap_id": {
+            "type": "string",
+            "description": "Client sends an empty string. Source-inferred; upstream validation and representation are unverified.",
+            "x-unverified": true
+          }
+        },
+        "additionalProperties": true,
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/mcp_app_server.py#app_verify_otp"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true,
+        "required": [
+          "mobile_number",
+          "key",
+          "device_type",
+          "device_name",
+          "acceptance_timestamp",
+          "ip_address",
+          "mac_address",
+          "app_version",
+          "clevertap_id"
+        ]
+      },
+      "RefreshResponse": {
+        "description": "Unverified response. Source treats success equal to 1 and a nonempty string data as a new access token. Neither field is guaranteed, and no token value is included in examples.",
+        "properties": {
+          "success": {
+            "description": "Optional, unverified status indicator inspected by the client; type is not asserted.",
+            "x-unverified": true
+          },
+          "message": {
+            "description": "Optional, unverified diagnostic inspected by the client; type is not asserted.",
+            "x-unverified": true
+          },
+          "data": {
+            "description": "Source expects a string access token on success; actual shape is unverified and left unconstrained. Sensitive: do not log or persist in plaintext.",
+            "x-unverified": true
+          }
+        },
+        "additionalProperties": true,
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/lenden_client.py#LenDenClient._try_refresh_token"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      },
+      "SendOtpResponse": {
+        "description": "Unverified response. Source reads data.lvc_code as challenge material. No response fields are required and no actual challenge values are included.",
+        "properties": {
+          "success": {
+            "description": "Optional, unverified status indicator inspected by the client; type is not asserted.",
+            "x-unverified": true
+          },
+          "message": {
+            "description": "Optional, unverified diagnostic inspected by the client; type is not asserted.",
+            "x-unverified": true
+          },
+          "data": {
+            "description": "If an object, source reads lvc_code for x-lvc-key. Shape is unverified.",
+            "properties": {
+              "lvc_code": {
+                "description": "Unverified sensitive challenge value; no type or presence guarantee.",
+                "x-unverified": true
+              }
+            },
+            "additionalProperties": true,
+            "x-unverified": true
+          }
+        },
+        "additionalProperties": true,
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/mcp_app_server.py#app_send_otp"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      },
+      "VerifyOtpResponse": {
+        "description": "Unverified response. Source inspects data.token.access_token and refresh_token, identity keys and partner_code. Presence and types are not guaranteed. A successful OTP verification does not prove access to read operations.",
+        "properties": {
+          "success": {
+            "description": "Optional, unverified status indicator inspected by the client; type is not asserted.",
+            "x-unverified": true
+          },
+          "message": {
+            "description": "Optional, unverified diagnostic inspected by the client; type is not asserted.",
+            "x-unverified": true
+          },
+          "data": {
+            "description": "Unverified session and identity payload; preserve unknown fields.",
+            "properties": {
+              "user_id": {
+                "description": "Optional identity candidate read by source; unverified.",
+                "x-unverified": true
+              },
+              "investor_id": {
+                "description": "Optional alternative identity candidate read by source; unverified.",
+                "x-unverified": true
+              },
+              "partner_code": {
+                "description": "Optional partner code read by source; unverified.",
+                "x-unverified": true
+              },
+              "token": {
+                "description": "Optional credential container read by source; unverified.",
+                "properties": {
+                  "access_token": {
+                    "description": "Sensitive optional credential; unverified. Never log.",
+                    "x-unverified": true
+                  },
+                  "refresh_token": {
+                    "description": "Sensitive optional refresh credential; unverified. Never log.",
+                    "x-unverified": true
+                  }
+                },
+                "additionalProperties": true,
+                "x-unverified": true
+              }
+            },
+            "additionalProperties": true,
+            "x-unverified": true
+          }
+        },
+        "additionalProperties": true,
+        "x-evidence": {
+          "status": "source-inferred",
+          "sources": [
+            "lendenclub-mcp/mcp_app_server.py#app_verify_otp"
+          ],
+          "liveVerified": false
+        },
+        "x-unverified": true
+      }
+    }
+  }
+}

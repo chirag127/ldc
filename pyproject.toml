@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ldc-api"
+version = "0.1.0"
+license = {file = "LICENSE"}
+description = "Read-only, source-inferred LenDenClub API client"
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.27,<1", "pydantic>=2,<3", "python-dotenv>=1,<2", "cryptography>=42"]
+
+[project.optional-dependencies]
+mcp = ["fastmcp>=4.2,<5"]
+web = ["starlette>=1.11.2,<2", "uvicorn>=0.58,<1"]
+
+[project.scripts]
+ldc-mcp = "ldc_mcp.server:main"
+ldc-web = "ldc_web.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["ldc_api*", "ldc_mcp*", "ldc_web*"]

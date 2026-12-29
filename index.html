@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" class="oriz-static">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>LDC · Local portfolio research</title>
+  <link rel="stylesheet" href="/vendor/oriz-theme.css">
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/app.mjs"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <aside class="sidebar" aria-label="Workspace navigation">
+    <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">L</span><span>LDC<span class="brand-subtitle">PORTFOLIO WORKSPACE</span></span></a>
+    <div class="workspace-label">YOUR WORKSPACE <span class="local-dot" aria-hidden="true"></span></div>
+    <nav aria-label="Main navigation">
+      <a href="#overview" data-route="overview"><span aria-hidden="true">◫</span> Overview</a>
+      <a href="#loans" data-route="loans"><span aria-hidden="true">≡</span> Loan ledger</a>
+      <a href="#explore" data-route="explore"><span aria-hidden="true">⌕</span> Explore data</a>
+      <a href="#policy" data-route="policy"><span aria-hidden="true">◇</span> Policy research</a>
+      <a href="#automation" data-route="automation"><span aria-hidden="true">↻</span> Local automation</a>
+      <a href="#guide" data-route="guide"><span aria-hidden="true">▤</span> Integration guide</a>
+    </nav>
+    <div class="sidebar-note"><span class="eyebrow">LOCAL BY DESIGN</span><strong>Your data stays here.</strong><p>In-memory analysis. No accounts, trackers, or cloud sync.</p><span class="pill dark-pill">Research workspace</span></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><div class="breadcrumb">Workspace <span aria-hidden="true">/</span> <span id="breadcrumb-title">Overview</span></div><div class="top-actions"><span class="local-status"><span class="local-dot" aria-hidden="true"></span> Local session</span><button class="button primary" id="open-import" type="button">Import snapshot</button></div></header>
+    <main id="main" tabindex="-1">
+      <div class="page-heading"><div><p class="eyebrow">PORTFOLIO INTELLIGENCE</p><h1 id="page-title">Overview</h1><p id="page-description" class="muted">Understand the data you actually have.</p></div><div class="heading-actions"><button class="button" id="download-snapshot" type="button" disabled>Export snapshot</button><button class="button quiet" id="clear-data" type="button" disabled>Clear session</button></div></div>
+      <div id="session-status" class="session-status" role="status" aria-live="polite">No snapshot imported. Nothing is stored between visits.</div>
+      <section class="integration-status" aria-labelledby="integration-title">
+        <h2 id="integration-title">Integration status</h2>
+        <dl>
+          <div><dt>Local import</dt><dd id="local-import-status" role="status" aria-live="polite">Available · no snapshot imported.</dd></div>
+          <div><dt>Live API</dt><dd>Unavailable in this website. Upstream access remains unverified; no account connection is established here.</dd></div>
+        </dl>
+        <p>Browser network connections are disabled. <a href="/openapi/upstream.json">View upstream OpenAPI contract (JSON)</a> — a reference contract, not evidence of working live access.</p>
+      </section>
+      <form id="filters" class="filter-bar" aria-label="Portfolio filters">
+        <label>As-of date<input id="as-of" type="date" required></label>
+        <label>Status<select id="status-filter"><option value="ALL">All loans</option><option value="OPEN">Active / open</option><option value="CLOSED">Closed</option></select></label>
+        <label>Disbursed from<input id="date-from" type="date"></label>
+        <label>Disbursed through<input id="date-to" type="date"></label>
+        <label class="search-field">Loan ID<input id="search-filter" type="search" placeholder="Search loan IDs" maxlength="200"></label>
+        <button class="button" type="submit">Apply filters</button><button class="button quiet" id="reset-filters" type="button">Reset</button>
+        <p class="filter-note">Dates filter known disbursement dates. As-of limits actual dated cash flows; imported snapshot balances and statuses are not reconstructed historically.</p>
+      </form>
+      <div id="view"></div>
+      <footer class="page-footer"><span>LDC · Local data, clearer questions.</span><span>Research only · No return guarantees · Not investment advice</span></footer>
+    </main>
+  </div>
+  <dialog id="import-dialog" aria-labelledby="import-title">
+    <div class="dialog-heading"><div><p class="eyebrow">LOCAL IMPORT</p><h2 id="import-title">Bring your own snapshot</h2></div><button id="close-import" class="icon-button" type="button" aria-label="Close import dialog">×</button></div>
+    <p class="muted">Choose one supported JSON snapshot, paste one snapshot, or explicitly select and confirm up to 100 files to reconcile portfolio parts. Reconciliation unions equivalent loan records; conflicting repeated IDs are rejected, and historical balances are never merged. Importing replaces the current selection. Parsing and analysis happen only in this browser.</p>
+    <label class="file-picker">Choose JSON files<input id="import-file" type="file" accept=".json,application/json" multiple></label>
+    <div class="divider-label">OR PASTE JSON</div>
+    <label for="import-text">Snapshot JSON</label><textarea id="import-text" rows="8" spellcheck="false" placeholder="Paste your supported JSON snapshot here" maxlength="10485760"></textarea>
+    <p id="import-error" class="error" role="alert"></p>
+    <div class="dialog-actions"><button id="download-template" class="button" type="button">Download empty template</button><button id="import-paste" class="button primary" type="button">Import pasted JSON</button></div>
+    <details class="schema-help"><summary>Supported formats and privacy</summary><p>Supported local adapters: <code>ldc-analysis/v1</code>, <code>ldc-portfolio-capture/v1</code>, and the minimized <code>schemaVersion: 1</code> snapshot. These are app-specific formats, not a claim of official platform export compatibility.</p><p>The empty template has zero loans. Supply unique loan IDs, OPEN or CLOSED status, numeric financial fields, ISO dates, and actual signed investor cash flows. Missing values must stay null; never use invented zero balances. Attribute imports are restricted to supported financial and risk fields.</p><p>Historical source loan IDs remain exact for private reconciliation and can appear in snapshot, report, and loan-level chart exports; they are not anonymized. Import matching borrower-name linkage separately in Loan ledger after importing its one dated snapshot; linkage is not supported for reconciled selections and is not automatically included in analytics exports. Keep credentials out of imports. Imported data stays in browser memory, but snapshot, report, chart, and linkage downloads remain private account artifacts, never public artifacts.</p></details>
+  </dialog>
+  <noscript><p class="noscript">JavaScript is required for local analysis. No data has been uploaded.</p></noscript>
+</body>
+</html>

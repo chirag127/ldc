@@ -1,0 +1,13 @@
+# Inert: not .gitlab-ci.yml. Review before copying. Manual web pipelines only.
+# Synthetic input only; no secrets, cache, artifact uploads, or schedules.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - when: never
+analyze:
+  image: node:24-bookworm-slim
+  rules:
+    - when: manual
+  script:
+    - mkdir -p .job-output
+    - node scripts/analyze-snapshot.mjs --input automation/synthetic-snapshot.json --output .job-output/report.json --as-of 2025-01-01

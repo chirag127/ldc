@@ -1,0 +1,38 @@
+# PREPARED ONLY: not installed, validated, enabled, or started.
+# Replace Access placeholders locally with the SAME team and application AUD
+# configured in cloudflared-ingress.yml.example. Never put tokens in this unit.
+# Replace REPLACE_WITH_LDC_SERVICE_ACCOUNT in User and Group with a dedicated
+# unprivileged account and its same-named primary group before authorized use.
+# Neutral paths assume separately provisioned source and virtual environment.
+# Pre-create private runtime/session/key directories with ownership and exact
+# modes described in README.md; never put key contents in this unit.
+[Unit]
+Description=LDC Access-protected loopback web bridge
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=REPLACE_WITH_LDC_SERVICE_ACCOUNT
+Group=REPLACE_WITH_LDC_SERVICE_ACCOUNT
+WorkingDirectory=/opt/ldc
+UMask=0077
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/ldc/.venv/bin/python /opt/ldc/web_server.py --hosted --access-issuer https://REPLACE_WITH_ZERO_TRUST_TEAM_NAME.cloudflareaccess.com --access-audience REPLACE_WITH_LDC_ACCESS_APPLICATION_AUD_TAG --root /opt/ldc --port 4179 --credential-path /var/lib/ldc/session/session.enc --key-path /etc/ldc/keys/session.key
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/opt/ldc/.runtime/web /var/lib/ldc/session
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

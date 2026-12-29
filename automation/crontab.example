@@ -1,0 +1,5 @@
+# Disabled example only: nothing is installed and the schedule remains commented.
+# Replace /srv/ldc and /usr/bin/node after reviewing local ownership/permissions.
+# Output contains financial information: use a private directory and retention policy.
+# stdout/stderr contain only machine-readable status, never paths or input records.
+# 0 6 * * * cd /srv/ldc && umask 077 && mkdir -p .job-output && /usr/bin/node scripts/analyze-snapshot.mjs --input automation/synthetic-snapshot.json --output .job-output/report.json --as-of 2025-01-01

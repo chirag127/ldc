@@ -1,0 +1,14 @@
+// Inert example; no triggers. Configure a trusted agent with Node 24 first.
+// Synthetic fixture only. No credentials binding or archiveArtifacts step.
+pipeline {
+  agent any
+  options { disableConcurrentBuilds() }
+  stages {
+    stage('Offline synthetic analysis') {
+      steps {
+        sh 'mkdir -p .job-output'
+        sh 'node scripts/analyze-snapshot.mjs --input automation/synthetic-snapshot.json --output .job-output/report.json --as-of 2025-01-01'
+      }
+    }
+  }
+}

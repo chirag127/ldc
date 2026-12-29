@@ -1,0 +1,27 @@
+{
+  "schema": "ldc-analysis/v1",
+  "source": "synthetic",
+  "complete": true,
+  "capturedAt": "2025-01-01",
+  "loans": [
+    {
+      "id": "synthetic-closed",
+      "status": "CLOSED",
+      "amount": 100,
+      "outstanding": 0,
+      "principalReceived": 100,
+      "interestReceived": 10,
+      "fees": 0,
+      "netReceived": 110,
+      "netEarned": 10,
+      "daysPastDue": 0,
+      "disbursementDate": "2023-01-01",
+      "closureDate": "2024-01-01",
+      "attributes": { "currency": "INR" },
+      "cashflows": [
+        { "date": "2023-01-01", "amount": -100 },
+        { "date": "2024-01-01", "amount": 110 }
+      ]
+    }
+  ]
+}
