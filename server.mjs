@@ -20,8 +20,14 @@ const assets = new Map([
   ['/src/ui/connection.mjs', ['src/ui/connection.mjs', 'text/javascript; charset=utf-8']],
   ['/src/ui/private-ledger.mjs', ['src/ui/private-ledger.mjs', 'text/javascript; charset=utf-8']],
   ['/openapi/upstream.json', ['openapi/upstream.json', 'application/json; charset=utf-8']],
-  ['/vendor/recharts-runtime.mjs', ['vendor/recharts-runtime.mjs', 'text/javascript; charset=utf-8']],
+  ['/vendor/echarts-runtime.mjs', ['vendor/echarts-runtime.mjs', 'text/javascript; charset=utf-8']],
   ['/vendor/oriz-theme.css', ['vendor/oriz-theme.css', 'text/css; charset=utf-8']],
+  ['/THIRD_PARTY_NOTICES.md', ['THIRD_PARTY_NOTICES.md', 'text/plain; charset=utf-8']],
+  ['/LICENSE', ['LICENSE', 'text/plain; charset=utf-8']],
+  ...[
+    'echarts-LICENSE', 'echarts-NOTICE', 'echarts-d3-LICENSE', 'zrender-LICENSE',
+    'tslib-LICENSE', 'tslib-NOTICE', 'oriz-theme-LICENSE', 'tailwindcss-LICENSE',
+  ].map(name => [`/licenses/${name}`, [`licenses/${name}`, 'text/plain; charset=utf-8']]),
 ]);
 export function createAppServer() {
   return createServer(async (req, res) => {

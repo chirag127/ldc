@@ -278,6 +278,24 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.factory.calls), 1)
 
     async def test_static_and_bootstrap_secret_never_exposed(self):
+        notices = ['THIRD_PARTY_NOTICES.md', 'LICENSE'] + [f'licenses/{name}' for name in
+                   ('echarts-LICENSE', 'echarts-NOTICE', 'echarts-d3-LICENSE', 'zrender-LICENSE',
+                    'tslib-LICENSE', 'tslib-NOTICE', 'oriz-theme-LICENSE', 'tailwindcss-LICENSE')]
+        for name in notices:
+            filename = self.root / name
+            filename.parent.mkdir(parents=True, exist_ok=True)
+            content = f'Synthetic notice: {name}\n'.encode('utf-8')
+            filename.write_bytes(content)
+            response = await self.http.get('/' + name)
+            self.assertEqual(response.status_code, 200, name)
+            self.assertEqual(response.content, content)
+            self.assertEqual(response.headers['content-type'], 'text/plain; charset=utf-8')
+        for name in ('react-LICENSE', 'unknown-LICENSE'):
+            (self.root / 'licenses' / name).write_text('Not allowlisted', encoding='utf-8')
+        for path in ('/licenses', '/licenses/', '/licenses/react-LICENSE',
+                     '/licenses/unknown-LICENSE', '/licenses/%65charts-LICENSE', '/LICENSE/'):
+            response = await self.http.get(path)
+            self.assertEqual(response.status_code, 404, path)
         for path in ('/.runtime/web/bootstrap.secret', '/.runtime/auth/session.dpapi', '/web_server.py', '/ldc_web/server.py', '/package.json', '/src/ui/../app.mjs', '/%69ndex.html'):
             response = await self.http.get(path)
             self.assertNotEqual(response.status_code, 200)

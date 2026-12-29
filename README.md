@@ -10,7 +10,7 @@ Requires Node 24+. Install the pinned frontend dependencies with `npm ci --ignor
 - `npm run build`: allowlisted static assets in `dist/`; runtime files are excluded.
 - `python web_server.py --port 4179`: authenticated local API bridge and website at `http://127.0.0.1:4179`.
 
-The frontend uses native ES modules and a locally bundled React/Recharts chart renderer. Related charts are grouped in compact responsive cards, with accessible underlying tables. Static hosting does not run Python or synchronize accounts. The static build supports root and subdirectory URLs with an explicit base path. Deployment and DNS changes require separate authorization.
+The frontend uses native ES modules and a locally bundled Apache ECharts 6.1.0 chart renderer with SVG output. Related charts are grouped in compact responsive cards, with accessible underlying tables. Static hosting does not run Python or synchronize accounts. The static build supports root and subdirectory URLs with an explicit base path. Deployment and DNS changes require separate authorization.
 
 ### Portable hosting matrix
 

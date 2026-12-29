@@ -138,13 +138,13 @@ export function buildReferenceCharts(rows, context = {}) {
   const comparable = context.comparable !== false && currencies.size <= 1;
   const currencyReason = 'Monetary results require comparable currencies; specified and unspecified currencies cannot be mixed. No exchange rates are assumed.';
   const charts = [], requirements = [];
-  function unavailable(id, family, fields, reason, scope = 'current') {
-    requirements.push({ id: `reference-${id}`, family, fields, reason, scope });
+  function unavailable(id, family, fields, reason, scope = 'current', table) {
+    requirements.push({ id: `reference-${id}`, family, fields, reason, scope, ...(table ? { table } : {}) });
   }
   for (const [id, family, fields, reason] of SEMANTIC_REQUIREMENTS) unavailable(id, family, fields, reason, ['longitudinal', 'event-dates', 'impairment', 'exposure-time', 'npa-principal'].includes(id) ? 'history' : 'current');
   function add({ id, title, tab, scope = 'current', monetary = false, fields = [], description = '', option, visual, table, supported = true }) {
     if (monetary && !comparable) { unavailable(id, title, fields, currencyReason, scope); return; }
-    if (!supported) { unavailable(id, title, fields, `No eligible supplied observations satisfy this chart's requirements. ${description}`, scope); return; }
+    if (!supported) { unavailable(id, title, fields, `No eligible supplied observations satisfy this chart's requirements. ${description}`, scope, table); return; }
     charts.push({ id: `reference-${id}`, title, tab, scope, monetary, description: `${description} ${ASSOCIATION}${monetary ? ` ${context.currencyNote || ''}` : ''}`, ...(option ? { option } : {}), ...(visual ? { visual } : {}), table });
   }
   function categorical(spec, labels, series, table, type = 'bar') {
@@ -166,6 +166,49 @@ export function buildReferenceCharts(rows, context = {}) {
   }, ['status', 'disbursementDate', 'closureDate'], false, 'Actual supplied closure minus disbursement date; no active-life approximation.');
   const rate = members => comparable && typeof context.realizedRate === 'function' ? safe(context.realizedRate(members)) : null;
   distribution('actual-xirr-distribution', 'Actual per-loan cash-flow XIRR (%)', 'earnings', rows, row => rate([row]), ['cashflows'], true, 'ACT/365 actual dated funding and receipts only; invalid histories and ambiguous roots are unavailable. Open-loan lives may be incomplete.');
+
+  const closedDimensions = [
+    ['tenure', 'exact tenure', tenure, ['tenureMonths']],
+    ['frequency', 'repayment frequency', frequency, ['attributes.repaymentFrequency']],
+    ['ticket', 'invested ticket band', row => finite(row.amount) && row.amount >= 0 ? ticketBand(row) : MISSING, ['amount']],
+    ['apr', 'quoted APR band (%)', row => finite(row.apr) && row.apr >= 0 ? band(row.apr, [0, 5, 10, 15, 20, 30, 50]) : MISSING, ['apr']],
+    ['score', 'supplied credit-score band', row => finite(row.attributes?.creditScore) && row.attributes.creditScore >= 0 ? scoreBand(row) : MISSING, ['attributes.creditScore']],
+    ['cohort', 'origination cohort', month, ['disbursementDate']],
+  ];
+  // Eligibility comes from the analyzer's actual funding-history contract, not
+  // from the existence of an individual XIRR root or reconstructed snapshot flows.
+  const fundedClosed = new Set();
+  if (comparable && typeof context.usableFlows === 'function') for (const row of rows) {
+    if (row.status === 'CLOSED' && context.usableFlows(row) !== null) fundedClosed.add(row);
+  }
+  const source = 'Current supplied capture';
+  for (const [id, name, getLabel, fields] of closedDimensions) {
+    const grouped = groups(rows, getLabel);
+    const evidence = grouped.map(([label, members]) => {
+      const closed = members.filter(row => row.status === 'CLOSED');
+      const eligible = closed.filter(row => fundedClosed.has(row));
+      return { label, total: members.length, closed, eligible, value: eligible.length ? rate(eligible) : null };
+    });
+    categorical({ id: `closed-actual-xirr-${id}`, title: `Closed actual pooled XIRR by ${name} (%)`, tab: 'earnings', monetary: true,
+      fields: [...fields, 'status', 'cashflows'], supported: evidence.some(item => item.label !== MISSING && finite(item.value)),
+      description: `ACT/365 pooled actual dated funding and receipts through ${context.asOf}, on eligible CLOSED loans only; never an average of per-loan XIRRs. Missing or invalid funding histories are excluded and counted separately. Funding-history eligibility does not guarantee both signs or an unambiguous pooled root. No open lives, synthetic flows, projections or outstanding terminal values. Closure status and usable history do not certify source completeness. ${BOUNDS}` },
+    evidence.map(item => item.label), [{ name: 'Closed pooled XIRR (%)', data: evidence.map(item => item.value) }],
+    { headers: [name, 'Closed pooled XIRR (%)', 'Total loans', 'Closed loans', 'Eligible funding histories', 'Excluded closed histories', 'Other statuses excluded', 'Source', 'As of'],
+      rows: evidence.map(item => [item.label, item.value, item.total, item.closed.length, item.eligible.length, item.closed.length - item.eligible.length, item.total - item.closed.length, source, context.asOf]) });
+    if (id === 'cohort') continue;
+    for (const [key, title] of [['netEarned', 'Supplied net earned'], ['fees', 'Fees']]) {
+      const values = evidence.map(item => ratio(item.closed, key, 'amount'));
+      categorical({ id: `closed-${id}-${key}-over-amount`, title: `Closed ${title.toLowerCase()} / invested by ${name} (%)`, tab: 'earnings', monetary: true,
+        fields: [...fields, 'status', key, 'amount'], supported: evidence.some((item, i) => item.label !== MISSING && finite(values[i].value)),
+        description: `CLOSED loans only. Ratio of sums on the same matched finite ${key} and strictly positive invested amounts, not an average of loan ratios and not annualized XIRR. Signed values retained; fees are never deducted again from supplied net earnings. Missing inputs excluded, never zero. These current-capture ratios are not historical NPA outcomes. ${BOUNDS}` },
+      evidence.map(item => item.label), [{ name: 'Closed matched ratio (%)', data: values.map(item => item.value) }],
+      { headers: [name, 'Ratio (%)', 'Total loans', 'Closed loans', 'Matched closed loans', 'Excluded closed inputs', 'Matched numerator', 'Matched invested', 'Source', 'As of'],
+        rows: evidence.map((item, i) => {
+          const matched = item.closed.filter(row => finite(row[key]) && finite(row.amount) && row.amount > 0);
+          return [item.label, values[i].value, item.total, item.closed.length, values[i].count, item.closed.length - values[i].count, sum(matched.map(row => row[key])), sum(matched.map(row => row.amount)), source, context.asOf];
+        }) });
+    }
+  }
 
   const dimensionSpecs = [['tenure', 'exact tenure', tenure, 'tenure', ['tenureMonths']], ['frequency', 'repayment frequency', frequency, 'repayment', ['attributes.repaymentFrequency']], ['amount-band', 'invested amount band', ticketBand, 'exposure', ['amount']]];
   const ratios = [['principalReceived', 'amount'], ['interestReceived', 'amount'], ['fees', 'amount'], ['fees', 'interestReceived'], ['netReceived', 'amount'], ['netEarned', 'amount']];

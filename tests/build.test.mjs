@@ -10,22 +10,13 @@ const assets = [
   ...['app.mjs', 'imports.mjs', 'analysis.mjs', 'reference-analysis.mjs', 'styles.css'].map(name => [`src/${name}`, `src/${name}`]),
   ...['dom', 'charts', 'portfolio', 'research', 'guide', 'connection', 'private-ledger'].map(name => [`src/ui/${name}.mjs`, `src/ui/${name}.mjs`]),
   ['openapi/upstream.json', 'openapi/upstream.json'],
-  ['vendor/recharts-runtime.mjs', 'vendor/recharts-runtime.mjs'],
+  ['vendor/echarts-runtime.mjs', 'vendor/echarts-runtime.mjs'],
   ['vendor/oriz-theme.css', 'vendor/oriz-theme.css'],
   ['THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md'],
   ['LICENSE', 'LICENSE'],
   ...[
-    'react-LICENSE', 'react-dom-LICENSE', 'react-is-LICENSE', 'recharts-LICENSE',
-    'reduxjs-toolkit-LICENSE', 'reduxjs-toolkit-reselect-LICENSE',
-    'standard-schema-spec-LICENSE', 'standard-schema-utils-LICENSE',
-    'd3-array-LICENSE', 'd3-color-LICENSE', 'd3-ease-LICENSE', 'd3-format-LICENSE',
-    'd3-interpolate-LICENSE', 'd3-path-LICENSE', 'd3-scale-LICENSE', 'd3-shape-LICENSE',
-    'd3-time-LICENSE', 'd3-time-format-LICENSE', 'd3-timer-LICENSE',
-    'decimal.js-light-LICENSE', 'es-toolkit-LICENSE', 'es-toolkit-NOTICE',
-    'eventemitter3-LICENSE', 'immer-LICENSE', 'internmap-LICENSE',
-    'react-redux-LICENSE', 'redux-LICENSE', 'redux-thunk-LICENSE', 'reselect-LICENSE',
-    'scheduler-LICENSE', 'tiny-invariant-LICENSE', 'use-sync-external-store-LICENSE',
-    'victory-vendor-LICENSE', 'oriz-theme-LICENSE', 'tailwindcss-LICENSE',
+    'echarts-LICENSE', 'echarts-NOTICE', 'echarts-d3-LICENSE', 'zrender-LICENSE', 'tslib-LICENSE', 'tslib-NOTICE',
+    'oriz-theme-LICENSE', 'tailwindcss-LICENSE',
   ].map(name => [`licenses/${name}`, `licenses/${name}`]),
 ];
 
@@ -116,7 +107,7 @@ for (const base of [undefined, '/', '/ldc/', '/tools/ldc-2/']) {
 <a href="/openapi/upstream.json">Contract</a>
 <a href="/api/status">API</a><a href="https://example.invalid/src/app.mjs">External</a>
 <a href="//example.invalid/src/app.mjs">Origin</a><a href="#local">Fragment</a>`;
-    const charts = "export const load = () => import('/vendor/recharts-runtime.mjs');\nconst api = '/api/status';\n";
+    const charts = "export const load = () => import('/vendor/echarts-runtime.mjs');\nconst api = '/api/status';\n";
     await put(root, 'index.html', html);
     await put(root, 'src/ui/charts.mjs', charts);
     await put(root, 'src/app.mjs', "import './ui/charts.mjs';\nconst api = '/api/status';\n");

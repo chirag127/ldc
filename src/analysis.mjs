@@ -486,7 +486,7 @@ export function analyze(rows, { asOf = new Date().toISOString().slice(0, 10) } =
     const ratio = matchedRatio(rows, metric.numerator, metric.denominator);
     insights.push({ id: metric.key === 'principalRecovery' ? 'principal-recovery' : `ratio-${metric.key}`, title: metric.label, value: comparable ? ratio.value : null, kind: 'percent', note: `${ratio.present} of ${rows.length} loans have matched valid inputs. ${RATIO_NOTE}` + currencyNote });
   }
-  const reference = buildReferenceCharts(rows, { asOf, comparable, currencyNote, outcomes, realizedRate: (members) => realizedRate(members, cutoff) });
+  const reference = buildReferenceCharts(rows, { asOf, comparable, currencyNote, outcomes, usableFlows: (row) => usableFlows(row, cutoff), realizedRate: (members) => realizedRate(members, cutoff) });
   charts.push(...reference.charts);
   return { summary, coverage, charts, dimensions, insights, demographicComparisons, referenceRequirements: reference.requirements, unavailableComparisons: catalog.unavailable, comparisonCatalog: { maximumCharts: 150, maximumGroupsPerChart: COMPARISON_GROUP_LIMIT, generatedCharts: catalog.charts.length } };
 }

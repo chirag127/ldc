@@ -252,6 +252,9 @@ const chartFixture = (id, values = [1], labels = ['Known']) => ({ id, title: id,
 
 test('Returns selection curates current ratios and actual XIRR once, preserving missing values and order', () => {
   const ids = [
+    ...['tenure', 'frequency', 'ticket', 'apr', 'score', 'cohort'].map(id => `reference-closed-actual-xirr-${id}`),
+    ...['tenure', 'frequency', 'ticket', 'apr', 'score'].map(id => `reference-closed-${id}-netEarned-over-amount`),
+    ...['tenure', 'frequency', 'ticket', 'apr', 'score'].map(id => `reference-closed-${id}-fees-over-amount`),
     'reference-tenure-netEarned-over-amount', 'reference-frequency-netEarned-over-amount', 'reference-amount-band-netEarned-over-amount',
     'reference-tenure-fees-over-amount', 'reference-frequency-fees-over-amount',
     'reference-tenure-principalReceived-over-amount', 'reference-frequency-principalReceived-over-amount',
@@ -288,6 +291,26 @@ test('Returns selection consumes real reference-builder contracts without synthe
   input.loans[0].cashflows = [{ date: '2025-01-01', amount: -100 }, { date: '2026-01-01', amount: 110 }];
   const funded = analyze(parseImport(JSON.stringify(input)).rows, { asOf: '2026-11-30' });
   assert.ok(selectPortfolioCharts(funded, 'returns').some(chart => chart.id === 'reference-actual-xirr-tenure'));
+});
+
+test('Returns selection separates closed pooled evidence from incomplete open lives and historical captures', () => {
+  const input = fixture().input;
+  input.loans = [
+    { id: 'closed', status: 'CLOSED', amount: 100, netEarned: 10, fees: 0, tenureMonths: 12, apr: 12, attributes: { currency: 'INR', repaymentFrequency: 'Monthly', creditScore: 720 }, cashflows: [{ date: '2025-01-01', amount: -100 }, { date: '2026-01-01', amount: 110 }] },
+    { id: 'open', status: 'OPEN', amount: 100, netEarned: 900, fees: 99, tenureMonths: 12, apr: 12, attributes: { currency: 'INR', repaymentFrequency: 'Monthly', creditScore: 720 }, cashflows: [{ date: '2025-01-01', amount: -100 }, { date: '2026-01-01', amount: 1000 }] },
+  ];
+  const current = analyze(parseImport(JSON.stringify(input)).rows, { asOf: '2026-11-30' });
+  const selected = selectPortfolioCharts(current, 'returns', { charts: [] });
+  const closed = selected.find(chart => chart.id === 'reference-closed-actual-xirr-tenure');
+  assert.ok(Math.abs(closed.table.rows[0][1] - 10) < 1e-8);
+  assert.deepEqual(closed.table.rows[0].slice(2, 7), [2, 1, 1, 0, 1]);
+  assert.equal(new Set(selected.map(chart => chart.id)).size, selected.length);
+  assert.ok(selected.some(chart => chart.id === 'reference-actual-xirr-tenure'));
+  input.loans = input.loans.filter(row => row.status === 'OPEN');
+  const open = analyze(parseImport(JSON.stringify(input)).rows, { asOf: '2026-11-30' });
+  assert.equal(selectPortfolioCharts(open, 'returns', current).some(chart => chart.id.startsWith('reference-closed-')), false);
+  const unavailable = open.referenceRequirements.find(item => item.id === 'reference-closed-actual-xirr-tenure');
+  assert.deepEqual(unavailable.table.rows[0].slice(1, 7), [null, 1, 0, 0, 0, 1]);
 });
 
 test('NPA keeps wholly suppressed cohort coverage table-only and discloses only its chosen source requirements', () => {

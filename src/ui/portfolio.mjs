@@ -123,10 +123,13 @@ const PORTFOLIO_TABS = [
   { id: 'coverage', label: 'Coverage' },
 ];
 const RETURN_GROUPS = [
-  ['Net earned / invested', ['reference-tenure-netEarned-over-amount', 'reference-frequency-netEarned-over-amount', 'reference-amount-band-netEarned-over-amount']],
-  ['Fees / invested', ['reference-tenure-fees-over-amount', 'reference-frequency-fees-over-amount']],
-  ['Principal recovery', ['reference-tenure-principalReceived-over-amount', 'reference-frequency-principalReceived-over-amount']],
-  ['Actual cash-flow XIRR', ['reference-actual-xirr-tenure', 'reference-actual-xirr-frequency', 'reference-actual-xirr-cohort', 'reference-actual-xirr-distribution']],
+  ['Closed actual pooled XIRR', ['tenure', 'frequency', 'ticket', 'apr', 'score', 'cohort'].map(id => `reference-closed-actual-xirr-${id}`)],
+  ['Closed net earned / invested', ['tenure', 'frequency', 'ticket', 'apr', 'score'].map(id => `reference-closed-${id}-netEarned-over-amount`)],
+  ['Closed fees / invested', ['tenure', 'frequency', 'ticket', 'apr', 'score'].map(id => `reference-closed-${id}-fees-over-amount`)],
+  ['All-status net earned / invested', ['reference-tenure-netEarned-over-amount', 'reference-frequency-netEarned-over-amount', 'reference-amount-band-netEarned-over-amount']],
+  ['All-status fees / invested', ['reference-tenure-fees-over-amount', 'reference-frequency-fees-over-amount']],
+  ['All-status principal recovery', ['reference-tenure-principalReceived-over-amount', 'reference-frequency-principalReceived-over-amount']],
+  ['All-status actual cash-flow XIRR — open lives may be incomplete', ['reference-actual-xirr-tenure', 'reference-actual-xirr-frequency', 'reference-actual-xirr-cohort', 'reference-actual-xirr-distribution']],
 ];
 const RETURN_IDS = new Set(RETURN_GROUPS.flatMap(([, ids]) => ids));
 const NPA_IDS = new Set(['reference-npa-tenure', 'reference-npa-ticket', 'reference-npa-frequency', 'reference-npa-score', 'reference-npa-apr', 'reference-npa-grade', 'cohort-outcomes', 'reference-score-tenure-npa', 'reference-amount-score-npa', 'reference-grade-tenure-npa']);
@@ -404,10 +407,11 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
     const details = el('details');
     details.append(el('summary', '', `Unavailable comparisons (${items.length})`));
     details.append(table(['Comparison', 'Required fields', 'Reason'], items.map(item => [item.family, item.fields.join(', '), item.reason]), caption));
+    for (const item of items) if (item.table) details.append(table(item.table.headers, item.table.rows, `${caption} — ${item.family}: exact coverage, no supported plot`));
     return details;
   }
   function returnsOverview() {
-    const section = panel('Current-capture returns context', 'Net-earned and recovery ratios are not annualized returns. Open loan lives are incomplete; supplied net earnings are not reduced by fees again. These comparisons do not identify optimal future lending.');
+    const section = panel('Current-capture returns context', `Current capture: ${state.snapshot.capturedAt || 'Not supplied'} · ${scopeNote()} Closed pooled XIRR uses actual dated flows of eligible closed loans, never average loan XIRRs. Coverage counts do not certify source completeness. Net-earned, fee and recovery ratios are not annualized returns; fees are not deducted again. All-status comparisons can include incomplete open lives. Historical NPA remains separate. These comparisons do not identify optimal future lending.`);
     const charts = selectPortfolioCharts(state.result, 'returns');
     for (const [heading, ids] of RETURN_GROUPS) {
       const members = charts.filter(chart => ids.includes(chart.id));
@@ -417,8 +421,8 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
         const grid = el('div', 'chart-grid');
         for (const chart of members) grid.append(chartPanel(chart));
         group.append(grid);
-      } else group.append(el('p', 'muted', heading === 'Actual cash-flow XIRR'
-        ? 'Unavailable without usable actual dated funding and receipts and an unambiguous XIRR; no forecasts or terminal balances are substituted.'
+      } else group.append(el('p', 'muted', heading.includes('XIRR')
+        ? 'Unavailable without eligible actual dated funding histories, receipts and an unambiguous pooled XIRR; closed comparisons exclude open loans. No forecasts or terminal balances are substituted. Exact unavailable-comparison coverage is shown below when supplied.'
         : 'No supported matched observations. Missing inputs are not zero.'));
       section.append(group);
     }

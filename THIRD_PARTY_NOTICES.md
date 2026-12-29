@@ -8,51 +8,21 @@ SHA-256 values identify the checked-in browser artifacts. The static copy step p
 
 | Static-build artifact | Source artifact | SHA-256 |
 | --- | --- | --- |
-| `vendor/recharts-runtime.mjs` | Locally bundled React, ReactDOM, Recharts and their locked dependencies | `d0fe5b0e7c8e6a824c504f0e513007e2776b9467613eb9b1d0f825b99c43ac33` |
+| `vendor/echarts-runtime.mjs` | Locally bundled Apache ECharts and locked dependencies | `1149af871d2cd2ddde19c9ab8f3f5829a29a9f90ce39e51c379cc4d7ea47f29a` |
 | `vendor/oriz-theme.css` | Vendored `@chirag127/oriz-theme@0.1.0/dist/static.css` | `41508fd15c63b339c84f26c7e3e262a3cfdd671e24c3d9b6f53cfdacfa8ba6ba` |
 
-## React, Recharts and chart dependencies
+## Apache ECharts and chart dependencies
 
-The runtime uses React, ReactDOM and react-is **19.3.1**, and Recharts **3.11.3**. The following verbatim upstream notices cover the locked chart dependency graph, including dependencies that may be removed by tree shaking. Build-only esbuild and TypeScript declaration packages are not redistributed in the browser runtime.
+The local `vendor/echarts-runtime.mjs` facade uses Apache ECharts **6.1.0**, zrender **6.1.0**, and tslib **2.3.0** from the locked dependency graph. It registers bar, line, scatter, heatmap and boxplot charts; grid, legend, tooltip, visual map, accessibility and dataset components; and the SVG renderer. Build-only esbuild is not redistributed in the browser runtime.
 
 | Component | Terms and retained notices | Original package-relative source |
 | --- | --- | --- |
-| React 19.3.1 | [MIT](licenses/react-LICENSE) | `react/LICENSE` |
-| ReactDOM 19.3.1 | [MIT](licenses/react-dom-LICENSE) | `react-dom/LICENSE` |
-| react-is 19.3.1 | [MIT](licenses/react-is-LICENSE) | `react-is/LICENSE` |
-| Recharts 3.11.3 | [MIT](licenses/recharts-LICENSE) | `recharts/LICENSE` |
-| @reduxjs/toolkit 2.17.0 | [MIT](licenses/reduxjs-toolkit-LICENSE) | `@reduxjs/toolkit/LICENSE` |
-| @reduxjs/toolkit nested reselect 5.4.0 | [MIT](licenses/reduxjs-toolkit-reselect-LICENSE) | `@reduxjs/toolkit/node_modules/reselect/LICENSE` |
-| @standard-schema/spec 1.1.0 | [MIT](licenses/standard-schema-spec-LICENSE) | `@standard-schema/spec/LICENSE` |
-| @standard-schema/utils 0.3.0 | [MIT](licenses/standard-schema-utils-LICENSE) | `@standard-schema/utils/LICENSE` |
-| d3-array 3.2.5 | [ISC](licenses/d3-array-LICENSE) | `d3-array/LICENSE` |
-| d3-color 3.1.1 | [ISC](licenses/d3-color-LICENSE) | `d3-color/LICENSE` |
-| d3-ease 3.0.2 | [BSD 3-Clause](licenses/d3-ease-LICENSE) | `d3-ease/LICENSE` |
-| d3-format 3.1.3 | [ISC](licenses/d3-format-LICENSE) | `d3-format/LICENSE` |
-| d3-interpolate 3.0.2 | [ISC](licenses/d3-interpolate-LICENSE) | `d3-interpolate/LICENSE` |
-| d3-path 3.1.1 | [ISC](licenses/d3-path-LICENSE) | `d3-path/LICENSE` |
-| d3-scale 4.0.3 | [ISC](licenses/d3-scale-LICENSE) | `d3-scale/LICENSE` |
-| d3-shape 3.2.1 | [ISC](licenses/d3-shape-LICENSE) | `d3-shape/LICENSE` |
-| d3-time 3.1.1 | [ISC](licenses/d3-time-LICENSE) | `d3-time/LICENSE` |
-| d3-time-format 4.1.1 | [ISC](licenses/d3-time-format-LICENSE) | `d3-time-format/LICENSE` |
-| d3-timer 3.0.2 | [ISC](licenses/d3-timer-LICENSE) | `d3-timer/LICENSE` |
-| decimal.js-light 2.5.1 | [MIT](licenses/decimal.js-light-LICENSE) | `decimal.js-light/LICENCE.md` |
-| es-toolkit 1.54.0 | [MIT](licenses/es-toolkit-LICENSE); [Lodash/Underscore attribution](licenses/es-toolkit-NOTICE) | `es-toolkit/LICENSE`, `es-toolkit/NOTICE` |
-| eventemitter3 5.0.4 | [MIT](licenses/eventemitter3-LICENSE) | `eventemitter3/LICENSE` |
-| immer 11.2.26 | [MIT](licenses/immer-LICENSE) | `immer/LICENSE` |
-| internmap 2.0.3 | [ISC](licenses/internmap-LICENSE) | `internmap/LICENSE` |
-| react-redux 9.3.3 | [MIT](licenses/react-redux-LICENSE) | `react-redux/LICENSE.md` |
-| redux 5.0.1 | [MIT](licenses/redux-LICENSE) | `redux/LICENSE.md` |
-| redux-thunk 3.1.0 | [MIT](licenses/redux-thunk-LICENSE) | `redux-thunk/LICENSE.md` |
-| reselect 5.2.0 | [MIT](licenses/reselect-LICENSE) | `reselect/LICENSE` |
-| scheduler 0.28.0 | [MIT](licenses/scheduler-LICENSE) | `scheduler/LICENSE` |
-| tiny-invariant 1.3.3 | [MIT](licenses/tiny-invariant-LICENSE) | `tiny-invariant/LICENSE` |
-| use-sync-external-store 1.7.0 | [MIT](licenses/use-sync-external-store-LICENSE) | `use-sync-external-store/LICENSE` |
-| victory-vendor 38.2.1 | [MIT, ISC and BSD 3-Clause, including bundled-component notices](licenses/victory-vendor-LICENSE) | `victory-vendor/LICENSE.txt` |
+| Apache ECharts 6.1.0 | [Apache License 2.0](licenses/echarts-LICENSE); [NOTICE](licenses/echarts-NOTICE) | `echarts/LICENSE`, `echarts/NOTICE` |
+| d3-derived code included in Apache ECharts | [BSD 3-Clause](licenses/echarts-d3-LICENSE) | `echarts/licenses/LICENSE-d3` |
+| zrender 6.1.0 | [BSD 3-Clause](licenses/zrender-LICENSE) | `zrender/LICENSE` |
+| tslib 2.3.0 | [Zero-Clause BSD](licenses/tslib-LICENSE); [copyright notice](licenses/tslib-NOTICE) | `tslib/LICENSE.txt`, `tslib/CopyrightNotice.txt` |
 
-The browser runtime is local and self-contained; it does not fetch chart libraries from a CDN. Apache ECharts, zrender and tslib are no longer dependencies or distributed artifacts.
-
-The runtime also retains the complete embedded MIT notice for code adapted from clsx **2.1.1**, including its upstream copyright attribution. That attribution is licensing information, not portfolio data.
+The browser runtime is local and self-contained; it does not fetch chart libraries from a CDN. React, ReactDOM, react-is and Recharts are no longer dependencies or distributed artifacts.
 
 ## Optional Worker dependencies
 

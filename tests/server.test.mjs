@@ -28,8 +28,25 @@ test('server exposes only public assets and denies writes and hostile hosts', as
     assert.equal((await request('/', {method:'POST'})).status, 405);
     assert.equal((await request('/', {headers:{Host:'attacker.example'}})).status, 403);
     assert.equal((await request('/', {method:'HEAD'})).body, '');
-    assert.equal((await request('/vendor/recharts-runtime.mjs')).status, 200);
+    assert.equal((await request('/vendor/echarts-runtime.mjs')).status, 200);
+    assert.equal((await request('/vendor/recharts-runtime.mjs')).status, 404);
     assert.equal((await request('/vendor/echarts.esm.min.js')).status, 404);
+    for (const asset of ['THIRD_PARTY_NOTICES.md', 'LICENSE', ...[
+      'echarts-LICENSE', 'echarts-NOTICE', 'echarts-d3-LICENSE', 'zrender-LICENSE',
+      'tslib-LICENSE', 'tslib-NOTICE', 'oriz-theme-LICENSE', 'tailwindcss-LICENSE',
+    ].map(name => `licenses/${name}`)]) {
+      const notice = await request(`/${asset}`);
+      assert.equal(notice.status, 200, asset);
+      assert.equal(notice.headers['content-type'], 'text/plain; charset=utf-8');
+      assert.equal(notice.body, await readFile(new URL(`../${asset}`, import.meta.url), 'utf8'));
+      const head = await request(`/${asset}`, { method: 'HEAD' });
+      assert.equal(head.status, 200, asset);
+      assert.equal(head.body, '');
+      assert.equal(head.headers['content-length'], notice.headers['content-length']);
+    }
+    for (const url of ['/licenses', '/licenses/', '/licenses/react-LICENSE', '/licenses/unknown-LICENSE', '/licenses/../package.json', '/licenses/%65charts-LICENSE', '/LICENSE/']) {
+      assert.equal((await request(url)).status, 404, url);
+    }
     const theme = await request('/vendor/oriz-theme.css');
     assert.equal(theme.status, 200);
     assert.equal(theme.headers['content-type'], 'text/css; charset=utf-8');

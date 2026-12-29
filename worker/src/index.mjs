@@ -5,20 +5,11 @@ import { getManifest, readPayload } from './portfolio.mjs';
 const assets = new Set([
   '/', '/index.html', '/src/app.mjs', '/src/imports.mjs', '/src/analysis.mjs',
   '/src/reference-analysis.mjs', '/src/styles.css', '/openapi/upstream.json',
-  '/vendor/recharts-runtime.mjs', '/vendor/oriz-theme.css', '/THIRD_PARTY_NOTICES.md', '/LICENSE',
+  '/vendor/echarts-runtime.mjs', '/vendor/oriz-theme.css', '/THIRD_PARTY_NOTICES.md', '/LICENSE',
   ...['dom', 'charts', 'portfolio', 'research', 'guide', 'connection', 'private-ledger'].map(name => `/src/ui/${name}.mjs`),
   ...[
-    'react-LICENSE', 'react-dom-LICENSE', 'react-is-LICENSE', 'recharts-LICENSE',
-    'reduxjs-toolkit-LICENSE', 'reduxjs-toolkit-reselect-LICENSE',
-    'standard-schema-spec-LICENSE', 'standard-schema-utils-LICENSE',
-    'd3-array-LICENSE', 'd3-color-LICENSE', 'd3-ease-LICENSE', 'd3-format-LICENSE',
-    'd3-interpolate-LICENSE', 'd3-path-LICENSE', 'd3-scale-LICENSE', 'd3-shape-LICENSE',
-    'd3-time-LICENSE', 'd3-time-format-LICENSE', 'd3-timer-LICENSE',
-    'decimal.js-light-LICENSE', 'es-toolkit-LICENSE', 'es-toolkit-NOTICE',
-    'eventemitter3-LICENSE', 'immer-LICENSE', 'internmap-LICENSE',
-    'react-redux-LICENSE', 'redux-LICENSE', 'redux-thunk-LICENSE', 'reselect-LICENSE',
-    'scheduler-LICENSE', 'tiny-invariant-LICENSE', 'use-sync-external-store-LICENSE',
-    'victory-vendor-LICENSE', 'oriz-theme-LICENSE', 'tailwindcss-LICENSE',
+    'echarts-LICENSE', 'echarts-NOTICE', 'echarts-d3-LICENSE', 'zrender-LICENSE', 'tslib-LICENSE', 'tslib-NOTICE',
+    'oriz-theme-LICENSE', 'tailwindcss-LICENSE',
   ].map(name => `/licenses/${name}`),
 ]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

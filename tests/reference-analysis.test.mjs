@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildReferenceCharts } from '../src/reference-analysis.mjs';
+import { analyze } from '../src/analysis.mjs';
 
 const asOf = '2026-12-29';
 const loan = (overrides = {}) => ({ status: 'CLOSED', amount: 1000, outstanding: 0, fees: 0, netEarned: 20, netReceived: 1020, principalReceived: 1000, interestReceived: 20, tenureMonths: 12, apr: 12, disbursementDate: '2025-01-01', closureDate: '2026-01-01', attributes: { currency: 'INR', creditScore: 700, riskGrade: 'A', repaymentFrequency: 'monthly' }, ...overrides });
@@ -165,6 +166,76 @@ test('actual XIRR delegates original members with no synthetic funding or termin
   assert.deepEqual(chart(result, 'actual-xirr-distribution').table.rows, [[10, 10, 1]]);
   const noCalls = build(rows, { comparable: false, realizedRate: () => { throw new Error('Currency gate must precede callback'); } });
   assert.equal(chart(noCalls, 'actual-xirr-tenure'), undefined);
+});
+
+test('closed pooled XIRR uses actual eligible flows rather than averaging loan roots', () => {
+  const rows = [
+    loan({ amount: 100, cashflows: [{ date: '2025-01-01', amount: -100 }, { date: '2026-01-01', amount: 150 }] }),
+    loan({ amount: 900, cashflows: [{ date: '2025-01-01', amount: -900 }, { date: '2026-01-01', amount: 990 }] }),
+    loan({ cashflows: [] }),
+    loan({ cashflows: [{ date: '2026-01-01', amount: 100 }] }),
+    loan({ status: 'OPEN', cashflows: [{ date: '2025-01-01', amount: -100 }, { date: '2026-01-01', amount: 900 }] }),
+  ];
+  const result = analyze(rows, { asOf });
+  for (const dimension of ['tenure', 'frequency', 'ticket', 'apr', 'score', 'cohort']) {
+    const pooled = chart(result, `closed-actual-xirr-${dimension}`);
+    assert.ok(pooled, dimension);
+    assert.match(pooled.description, /never an average/);
+    assert.ok(pooled.table.headers.includes('Eligible funding histories'));
+  }
+  const pooled = chart(result, 'closed-actual-xirr-tenure');
+  assert.ok(Math.abs(pooled.table.rows[0][1] - 14) < 1e-8);
+  assert.deepEqual(pooled.table.rows[0].slice(2), [5, 4, 2, 2, 1, 'Current supplied capture', asOf]);
+  const cohort = chart(result, 'closed-actual-xirr-cohort').table.rows[0];
+  assert.deepEqual(cohort.slice(2, 7), [5, 4, 2, 2, 1]);
+  assert.equal(result.coverage.find(item => item.field === 'cashflows').present, 3);
+});
+
+test('closed funding eligibility excludes malformed, future-only and receipt-before-funding histories', () => {
+  const valid = loan({ cashflows: [{ date: '2025-01-01', amount: -100 }, { date: '2026-01-01', amount: 110 }, { date: '2027-01-01', amount: 10000 }] });
+  const rows = [valid, ...[
+    undefined,
+    [],
+    [{ date: '2025-02-30', amount: -100 }, { date: '2026-01-01', amount: 110 }],
+    [{ date: '2025-01-01', amount: -100 }, { date: '2026-01-01', amount: Infinity }],
+    [{ date: '2027-01-01', amount: -100 }, { date: '2027-02-01', amount: 110 }],
+    [{ date: '2025-01-01', amount: 110 }, { date: '2026-01-01', amount: -100 }],
+    [{ date: '2025-01-01', amount: 0 }, { date: '2026-01-01', amount: 110 }],
+  ].map(cashflows => loan({ cashflows }))];
+  const pooled = chart(analyze(rows, { asOf }), 'closed-actual-xirr-tenure');
+  assert.ok(Math.abs(pooled.table.rows[0][1] - 10) < 1e-8);
+  assert.deepEqual(pooled.table.rows[0].slice(2, 7), [8, 8, 1, 7, 0]);
+});
+
+test('funding eligibility does not assert solvability, both signs or completeness', () => {
+  for (const cashflows of [
+    [{ date: '2025-01-01', amount: -100 }],
+    [{ date: '2025-01-01', amount: -100 }, { date: '2025-06-01', amount: 230 }, { date: '2026-01-01', amount: -132 }],
+    [{ date: '2025-01-01', amount: -100 }, { date: '2025-01-01', amount: 110 }],
+  ]) {
+    const result = analyze([loan({ cashflows })], { asOf });
+    assert.equal(chart(result, 'closed-actual-xirr-tenure'), undefined);
+    const missing = result.referenceRequirements.find(item => item.id === 'reference-closed-actual-xirr-tenure');
+    assert.deepEqual(missing.table.rows[0].slice(1, 7), [null, 1, 1, 1, 0, 0]);
+    assert.match(missing.reason, /unambiguous pooled root/);
+  }
+  const losing = analyze([loan({ cashflows: [{ date: '2025-01-01', amount: -100 }, { date: '2026-01-01', amount: 80 }] })], { asOf });
+  assert.ok(Math.abs(chart(losing, 'closed-actual-xirr-tenure').table.rows[0][1] + 20) < 1e-8);
+});
+
+test('closed return comparisons retain matched signed ratios and reject incompatible currencies', () => {
+  const rows = [loan({ amount: 100, netEarned: -10, fees: -2 }), loan({ amount: 900, netEarned: 90, fees: null }), loan({ amount: 0, netEarned: 999, fees: 999 }), loan({ status: 'OPEN', amount: 100, netEarned: 999, fees: 999 })];
+  const result = analyze(rows, { asOf });
+  const earned = chart(result, 'closed-tenure-netEarned-over-amount');
+  assert.deepEqual(earned.table.rows[0].slice(1, 8), [8, 4, 3, 2, 1, 80, 1000]);
+  const fees = chart(result, 'closed-tenure-fees-over-amount');
+  assert.deepEqual(fees.table.rows[0].slice(1, 8), [-2, 4, 3, 1, 2, -2, 100]);
+  for (const currency of ['USD', undefined]) {
+    const mixed = analyze([rows[0], loan({ attributes: { currency } })], { asOf });
+    assert.equal(chart(mixed, 'closed-tenure-netEarned-over-amount'), undefined);
+    assert.equal(chart(mixed, 'closed-actual-xirr-tenure'), undefined);
+    assert.match(mixed.referenceRequirements.find(item => item.id === 'reference-closed-actual-xirr-tenure').reason, /comparable currencies/);
+  }
 });
 
 test('ECDF ties and capital concentration retain exact totals without inventing shares', () => {

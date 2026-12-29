@@ -5,7 +5,7 @@ import { build } from 'esbuild';
 
 const root = await realpath(fileURLToPath(new URL('../', import.meta.url)));
 const directory = path.join(root, 'vendor');
-const output = path.join(directory, 'recharts-runtime.mjs');
+const output = path.join(directory, 'echarts-runtime.mjs');
 
 async function inspect(filename, directory) {
   const info = await lstat(filename);
@@ -25,13 +25,17 @@ catch (error) {
 const result = await build({
   absWorkingDir: root,
   stdin: {
-    contents: `export * as React from 'react';
-export { createElement } from 'react';
-export { createRoot } from 'react-dom/client';
-export { ResponsiveContainer, BarChart, Bar, LineChart, Line, ScatterChart, Scatter,
-  ComposedChart, CartesianGrid, XAxis, YAxis, Legend, Tooltip, ReferenceLine } from 'recharts';`,
+    contents: `import { use } from 'echarts/core';
+import { BarChart, LineChart, ScatterChart, HeatmapChart, BoxplotChart } from 'echarts/charts';
+import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent,
+  AriaComponent, DatasetComponent } from 'echarts/components';
+import { SVGRenderer } from 'echarts/renderers';
+use([BarChart, LineChart, ScatterChart, HeatmapChart, BoxplotChart, GridComponent,
+  LegendComponent, TooltipComponent, VisualMapComponent, AriaComponent,
+  DatasetComponent, SVGRenderer]);
+export { init, dispose, getInstanceByDom, use } from 'echarts/core';`,
     resolveDir: root,
-    sourcefile: 'recharts-runtime-entry.mjs',
+    sourcefile: 'echarts-runtime-entry.mjs',
     loader: 'js',
   },
   outfile: output,
@@ -43,9 +47,9 @@ export { ResponsiveContainer, BarChart, Bar, LineChart, Line, ScatterChart, Scat
   minify: true,
   sourcemap: false,
   legalComments: 'inline',
-  banner: { js: '/*! Local Recharts runtime. See THIRD_PARTY_NOTICES.md and licenses/ for terms. */' },
+  banner: { js: '/*! Local Apache ECharts runtime. See THIRD_PARTY_NOTICES.md and licenses/ for terms. */' },
   write: false,
   logLevel: 'silent',
 });
 await writeFile(output, result.outputFiles[0].contents);
-console.log('Local Recharts runtime built from locked dependencies.');
+console.log('Local Apache ECharts runtime built from locked dependencies.');

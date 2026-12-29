@@ -35,8 +35,13 @@ ASSETS = {
     '/': ('index.html', 'text/html'), '/index.html': ('index.html', 'text/html'),
     '/src/styles.css': ('src/styles.css', 'text/css'),
     '/openapi/upstream.json': ('openapi/upstream.json', 'application/json'),
-    '/vendor/recharts-runtime.mjs': ('vendor/recharts-runtime.mjs', 'text/javascript'),
+    '/vendor/echarts-runtime.mjs': ('vendor/echarts-runtime.mjs', 'text/javascript'),
     '/vendor/oriz-theme.css': ('vendor/oriz-theme.css', 'text/css'),
+    '/THIRD_PARTY_NOTICES.md': ('THIRD_PARTY_NOTICES.md', 'text/plain'),
+    '/LICENSE': ('LICENSE', 'text/plain'),
+    **{f'/licenses/{name}': (f'licenses/{name}', 'text/plain') for name in
+       ('echarts-LICENSE', 'echarts-NOTICE', 'echarts-d3-LICENSE', 'zrender-LICENSE',
+        'tslib-LICENSE', 'tslib-NOTICE', 'oriz-theme-LICENSE', 'tailwindcss-LICENSE')},
     **{f'/src/{name}.mjs': (f'src/{name}.mjs', 'text/javascript') for name in
        ('app', 'imports', 'analysis', 'reference-analysis', 'ui/dom', 'ui/charts', 'ui/portfolio', 'ui/research', 'ui/guide', 'ui/connection', 'ui/private-ledger')},
 }

@@ -24,22 +24,13 @@ const files = [
   ['src/styles.css', 'src/styles.css'],
   ...['dom', 'charts', 'portfolio', 'research', 'guide', 'connection', 'private-ledger'].map(name => [`src/ui/${name}.mjs`, `src/ui/${name}.mjs`]),
   ['openapi/upstream.json', 'openapi/upstream.json'],
-  ['vendor/recharts-runtime.mjs', 'vendor/recharts-runtime.mjs'],
+  ['vendor/echarts-runtime.mjs', 'vendor/echarts-runtime.mjs'],
   [themeSource, 'vendor/oriz-theme.css'],
   ['THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md'],
   ['LICENSE', 'LICENSE'],
   ...[
-    'react-LICENSE', 'react-dom-LICENSE', 'react-is-LICENSE', 'recharts-LICENSE',
-    'reduxjs-toolkit-LICENSE', 'reduxjs-toolkit-reselect-LICENSE',
-    'standard-schema-spec-LICENSE', 'standard-schema-utils-LICENSE',
-    'd3-array-LICENSE', 'd3-color-LICENSE', 'd3-ease-LICENSE', 'd3-format-LICENSE',
-    'd3-interpolate-LICENSE', 'd3-path-LICENSE', 'd3-scale-LICENSE', 'd3-shape-LICENSE',
-    'd3-time-LICENSE', 'd3-time-format-LICENSE', 'd3-timer-LICENSE',
-    'decimal.js-light-LICENSE', 'es-toolkit-LICENSE', 'es-toolkit-NOTICE',
-    'eventemitter3-LICENSE', 'immer-LICENSE', 'internmap-LICENSE',
-    'react-redux-LICENSE', 'redux-LICENSE', 'redux-thunk-LICENSE', 'reselect-LICENSE',
-    'scheduler-LICENSE', 'tiny-invariant-LICENSE', 'use-sync-external-store-LICENSE',
-    'victory-vendor-LICENSE', 'oriz-theme-LICENSE', 'tailwindcss-LICENSE',
+    'echarts-LICENSE', 'echarts-NOTICE', 'echarts-d3-LICENSE', 'zrender-LICENSE', 'tslib-LICENSE', 'tslib-NOTICE',
+    'oriz-theme-LICENSE', 'tailwindcss-LICENSE',
   ].map(name => [`licenses/${name}`, `licenses/${name}`]),
 ];
 // Explicit allowlist: never copy runtime, credentials, reports, or a repository tree.
@@ -106,7 +97,7 @@ function rewriteAssetReferences(source, content) {
       allowedFiles.has(asset) ? `${attribute}=${quote}${basePath}${asset}${quote}` : reference);
   }
   if (source === 'src/ui/charts.mjs') {
-    return content.replaceAll("import('/vendor/recharts-runtime.mjs')", `import('${basePath}vendor/recharts-runtime.mjs')`);
+    return content.replaceAll("import('/vendor/echarts-runtime.mjs')", `import('${basePath}vendor/echarts-runtime.mjs')`);
   }
   return content;
 }
