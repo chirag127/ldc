@@ -132,6 +132,57 @@ test('outcome matrices use dated eligible known-label denominators and suppress 
   assert.equal(chart(mapExcluded, 'score-tenure-npa'), undefined);
 });
 
+ test('financial NPA heatmaps and category coverage retain eligible denominators and missing inputs', () => {
+   const rows = [
+     ...Array.from({ length: 10 }, (_, i) => loan({ outcome: observed(i < 2) })),
+     ...Array.from({ length: 9 }, (_, i) => loan({ tenureMonths: 24, outcome: observed(i === 0) })),
+     loan({ outcome: observed(true, '2027-01-01') }),
+     loan({ outcome: observed(true, '2026-02-30') }),
+     loan({ outcome: observed(true, '2026-01-01', 'prediction model') }),
+     loan({ outcome: { ...observed(true), type: 'PREDICTED' } }),
+     loan({ outcome: { ...observed(true), source: '' } }),
+     loan({ outcome: observed(true), tenureMonths: null, apr: null, amount: null, disbursementDate: null,
+       attributes: { currency: 'INR', repaymentFrequency: null, creditScore: null } }),
+   ];
+   const result = build(rows);
+   const coverage = chart(result, 'npa-category-coverage');
+   const byCategory = title => coverage.table.rows.find(row => row[0] === title);
+   assert.deepEqual(byCategory('exact contractual tenure (months)').slice(1), [19, 5, 24, 1]);
+   assert.deepEqual(byCategory('invested ticket band').slice(1), [19, 5, 24, 1]);
+   assert.deepEqual(coverage.option.series.map(series => series.name), ['Known outcomes', 'Missing / excluded outcomes', 'Total loans with category']);
+   const missingCategory = build(rows.map(row => ({ ...row, attributes: { ...row.attributes, repaymentFrequency: null } })));
+   const missingCoverage = chart(missingCategory, 'npa-category-coverage');
+   assert.deepEqual(missingCoverage.table.rows.find(row => row[0] === 'supplied repayment frequency').slice(1), [0, 0, 0, rows.length]);
+   assert.equal(missingCoverage.option.xAxis.data.includes('supplied repayment frequency'), false);
+   assert.equal(chart(missingCategory, 'frequency-tenure-npa'), undefined);
+   assert.ok(requirement(missingCategory, 'frequency-tenure-npa').table.rows.every(row => row[0] === 'Missing'));
+   for (const id of ['frequency-tenure-npa', 'ticket-tenure-npa', 'apr-tenure-npa']) {
+     const matrix = chart(result, id);
+     assert.equal(matrix.scope, 'history');
+     const known = matrix.table.rows.find(row => row[1] === '12');
+     assert.deepEqual(known.slice(2), [20, 10, 15], id);
+     const small = matrix.table.rows.find(row => row[1] === '24');
+     assert.deepEqual(small.slice(2), [null, 9, 9], id);
+     assert.equal(matrix.table.rows.reduce((sum, row) => sum + row[4], 0), rows.length);
+   }
+   const cohort = chart(result, 'cohort-score-npa');
+   assert.deepEqual(cohort.table.rows.find(row => row[0] === '2025-01' && row[1] !== 'Missing').slice(2), [3 / 19 * 100, 19, 24]);
+   assert.equal(cohort.table.rows.reduce((sum, row) => sum + row[4], 0), rows.length);
+   const suppressed = build(rows.slice(0, 9));
+   for (const id of ['frequency-tenure-npa', 'ticket-tenure-npa', 'apr-tenure-npa', 'cohort-score-npa']) {
+     assert.equal(chart(suppressed, id), undefined);
+     assert.ok(requirement(suppressed, id).table.rows.every(row => row[2] === null));
+   }
+   for (const currency of ['USD', undefined]) {
+     const mixed = rows.map((row, i) => ({ ...row, attributes: { ...row.attributes, currency: i ? 'INR' : currency } }));
+     const mixedResult = build(mixed);
+     assert.equal(chart(mixedResult, 'ticket-tenure-npa'), undefined);
+     assert.match(requirement(mixedResult, 'ticket-tenure-npa').reason, /currencies/);
+     assert.ok(chart(mixedResult, 'apr-tenure-npa'));
+     assert.equal(chart(mixedResult, 'npa-category-coverage').table.rows.some(row => row[0] === 'invested ticket band'), false);
+   }
+ });
+
 test('DPD stays historical and unknown DPD is never silently current', () => {
   const rows = [loan({ daysPastDue: 0 }), loan({ daysPastDue: null }), loan({ daysPastDue: -1 }), loan({ daysPastDue: 45 })];
   const result = build(rows), matrix = chart(result, 'dpd-tenure-count');

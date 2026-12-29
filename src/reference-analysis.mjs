@@ -70,6 +70,9 @@ function band(value, cuts) {
 }
 const ticketBand = row => band(row.amount, [0, 1000, 2500, 5000, 10000, 25000, 50000, 100000]);
 const scoreBand = row => band(row.attributes?.creditScore, [0, 500, 600, 650, 700, 750, 800, 900]);
+const npaTicketBand = row => finite(row.amount) && row.amount >= 0 ? ticketBand(row) : MISSING;
+const npaScoreBand = row => finite(row.attributes?.creditScore) && row.attributes.creditScore >= 0 ? scoreBand(row) : MISSING;
+const npaAprBand = row => finite(row.apr) && row.apr >= 0 ? band(row.apr, [0, 5, 10, 15, 20, 30, 50]) : MISSING;
 const dpdBand = row => !finite(row.daysPastDue) || row.daysPastDue < 0 ? MISSING : row.daysPastDue === 0 ? '0' : row.daysPastDue <= 30 ? '1–30' : row.daysPastDue <= 60 ? '31–60' : row.daysPastDue <= 90 ? '61–90' : '91+';
 const tenure = row => numericLabel(row.tenureMonths);
 const grade = row => category(row.attributes?.riskGrade);
@@ -280,14 +283,30 @@ export function buildReferenceCharts(rows, context = {}) {
   }
 
   const outcomes = new Map(rows.map(row => [row, eligibleOutcome(row, context, cutoff)]));
-  for (const [id, title, getLabel, fields, monetary] of [
+  const npaDimensions = [
     ['tenure', 'exact contractual tenure (months)', tenure, ['tenureMonths'], false],
-    ['ticket', 'invested ticket band', row => finite(row.amount) && row.amount >= 0 ? ticketBand(row) : MISSING, ['amount'], true],
+    ['ticket', 'invested ticket band', npaTicketBand, ['amount'], true],
     ['frequency', 'supplied repayment frequency', frequency, ['attributes.repaymentFrequency'], false],
-    ['score', 'supplied credit-score band', row => finite(row.attributes?.creditScore) && row.attributes.creditScore >= 0 ? scoreBand(row) : MISSING, ['attributes.creditScore'], false],
-    ['apr', 'quoted APR band (%)', row => finite(row.apr) && row.apr >= 0 ? band(row.apr, [0, 5, 10, 15, 20, 30, 50]) : MISSING, ['apr'], false],
+    ['score', 'supplied credit-score band', npaScoreBand, ['attributes.creditScore'], false],
+    ['apr', 'quoted APR band (%)', npaAprBand, ['apr'], false],
     ['grade', 'supplied risk grade', grade, ['attributes.riskGrade'], false],
-  ]) {
+    ['cohort', 'origination cohort', month, ['disbursementDate'], false],
+  ];
+  const coverage = npaDimensions.filter(([, , , , monetary]) => comparable || !monetary).map(([, title, getLabel]) => {
+    const members = rows.filter(row => getLabel(row) !== MISSING);
+    const known = members.filter(row => typeof outcomes.get(row) === 'boolean').length;
+    return [title, known, members.length - known, members.length, rows.length - members.length];
+  });
+  const plottedCoverage = coverage.filter(row => row[3] > 0);
+  categorical({ id: 'npa-category-coverage', title: 'Observed outcome label coverage by financial category', tab: 'history', scope: 'history',
+    fields: ['outcome', ...npaDimensions.filter(([, , , , monetary]) => comparable || !monetary).flatMap(([, , , fields]) => fields)],
+    description: `Through ${context.asOf}. Known and missing/excluded labels are counted only among loans with a supplied valid category; total is their sum. Missing category inputs and categories without supplied values are shown in the table. Categories overlap and must not be summed. ${comparable ? '' : 'Ticket is excluded because currencies are incompatible. '}No NPA rates or outcomes are inferred from missing labels.` },
+  plottedCoverage.map(row => row[0]), [
+    { name: 'Known outcomes', data: plottedCoverage.map(row => row[1]) },
+    { name: 'Missing / excluded outcomes', data: plottedCoverage.map(row => row[2]) },
+    { name: 'Total loans with category', data: plottedCoverage.map(row => row[3]) },
+  ], { headers: ['Financial category', 'Known outcomes', 'Missing / excluded outcomes', 'Total loans with category', 'Missing category inputs'], rows: coverage });
+  for (const [id, title, getLabel, fields, monetary] of npaDimensions.filter(([id]) => id !== 'cohort')) {
     const grouped = groups(rows, getLabel);
     const evidence = grouped.map(([label, members]) => {
       let known = 0, npa = 0;
@@ -358,7 +377,7 @@ export function buildReferenceCharts(rows, context = {}) {
       tableRows.push([xGroups[x][0], yGroups[y][0], safe(value), known.length, members.length]);
     }
     const supported = cells.some(c => finite(c.value) && c.count > 0 && xGroups[c.x][0] !== MISSING && yGroups[c.y][0] !== MISSING);
-    add({ id, title, tab: history ? 'history' : 'tenure', scope: history ? 'history' : 'current', monetary, fields, supported, description: `${metric === 'outcome' ? OUTCOME : SNAPSHOT} At most 16 groups per axis; combined tails retain all rows. Empty count cells are zero; missing monetary observations and suppressed outcome cells are null.`, visual: { kind: 'heatmap', xLabels: xGroups.map(([label]) => label), yLabels: yGroups.map(([label]) => label), cells, unit: metric === 'outcome' ? '%' : metric === 'count' ? 'loans' : 'money' }, table: { headers: ['X group', 'Y group', metric === 'outcome' ? 'Observed NPA (%)' : metric === 'count' ? 'Loans' : LABEL[metric], metric === 'outcome' ? 'Known labels' : 'Present', 'Loans'], rows: tableRows } });
+    add({ id, title, tab: history ? 'history' : 'tenure', scope: history ? 'history' : 'current', monetary, fields, supported, description: `${metric === 'outcome' ? `${OUTCOME} Analysis as of ${context.asOf}. Differences in follow-up, loan age, selection and missing labels limit comparison; these are not predictions.` : SNAPSHOT} At most 16 groups per axis; combined tails retain all rows. Empty count cells are zero; missing monetary observations and suppressed outcome cells are null.`, visual: { kind: 'heatmap', xLabels: xGroups.map(([label]) => label), yLabels: yGroups.map(([label]) => label), cells, unit: metric === 'outcome' ? '%' : metric === 'count' ? 'loans' : 'money' }, table: { headers: ['X group', 'Y group', metric === 'outcome' ? 'Observed NPA (%)' : metric === 'count' ? 'Loans' : LABEL[metric], metric === 'outcome' ? 'Known labels' : 'Present', 'Loans'], rows: tableRows } });
   }
   matrix('month-tenure-count', 'Origination month × tenure: loan count', month, tenure, 'count', ['disbursementDate', 'tenureMonths']);
   matrix('month-tenure-capital', 'Origination month × tenure: invested capital', month, tenure, 'amount', ['disbursementDate', 'tenureMonths', 'amount'], false, true);
@@ -368,6 +387,10 @@ export function buildReferenceCharts(rows, context = {}) {
   matrix('score-tenure-npa', 'Historical score × tenure: observed NPA', scoreBand, tenure, 'outcome', ['attributes.creditScore', 'tenureMonths', 'outcome'], true);
   matrix('amount-score-npa', 'Historical invested amount × score: observed NPA', ticketBand, scoreBand, 'outcome', ['amount', 'attributes.creditScore', 'outcome'], true, true);
   matrix('grade-tenure-npa', 'Historical risk grade × tenure: observed NPA', grade, tenure, 'outcome', ['attributes.riskGrade', 'tenureMonths', 'outcome'], true);
+  matrix('frequency-tenure-npa', 'Historical repayment frequency × tenure: observed NPA', frequency, tenure, 'outcome', ['attributes.repaymentFrequency', 'tenureMonths', 'outcome'], true);
+  matrix('ticket-tenure-npa', 'Historical invested ticket × tenure: observed NPA', npaTicketBand, tenure, 'outcome', ['amount', 'tenureMonths', 'outcome'], true, true);
+  matrix('apr-tenure-npa', 'Historical APR × tenure: observed NPA', npaAprBand, tenure, 'outcome', ['apr', 'tenureMonths', 'outcome'], true);
+  matrix('cohort-score-npa', 'Historical origination cohort × score: observed NPA', month, npaScoreBand, 'outcome', ['disbursementDate', 'attributes.creditScore', 'outcome'], true);
 
   function correlation(history) {
     const keys = [...MONEY_FIELDS, 'tenureMonths', 'apr', 'creditScore', ...(history ? ['daysPastDue'] : [])].filter(key => comparable || !MONEY_FIELDS.includes(key));

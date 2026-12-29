@@ -313,6 +313,30 @@ test('Returns selection separates closed pooled evidence from incomplete open li
   assert.deepEqual(unavailable.table.rows[0].slice(1, 7), [null, 1, 0, 0, 0, 1]);
 });
 
+ test('NPA selection includes supported financial matrices and coverage from only the chosen capture', () => {
+   const make = npa => {
+     const rows = Array.from({ length: 10 }, (_, i) => ({ ...fixture().snapshot.rows[0], id: `synthetic-${i}`,
+       amount: 1000, tenureMonths: 12, apr: 12, disbursementDate: '2026-01-01',
+       attributes: { currency: 'INR', repaymentFrequency: 'Monthly', creditScore: 720 },
+       outcome: { npa, observedAt: '2026-10-20', source: 'Observed ledger' } }));
+     return analyze(rows, { asOf: '2026-11-30' });
+   };
+   const current = make(false), history = make(true);
+   const selected = selectOverviewNpa(current, history);
+   for (const id of ['reference-frequency-tenure-npa', 'reference-ticket-tenure-npa', 'reference-apr-tenure-npa', 'reference-cohort-score-npa', 'reference-npa-category-coverage']) {
+     const selectedChart = selected.charts.find(chart => chart.id === id);
+     assert.ok(selectedChart, id);
+     assert.ok(history.charts.includes(selectedChart));
+     assert.ok(!current.charts.includes(selectedChart));
+   }
+   const heatmap = selected.charts.find(chart => chart.id === 'reference-frequency-tenure-npa');
+   assert.equal(heatmap.table.rows.find(row => row[3] === 10)[2], 100);
+   const insufficient = make(false);
+   const unusable = { ...heatmap, visual: { ...heatmap.visual, xLabels: ['Missing'], yLabels: ['12'], cells: [{ x: 0, y: 0, value: 0, count: 10 }] } };
+   assert.equal(selectOverviewNpa(insufficient, { charts: [unusable] }).charts.length, 0);
+   assert.ok(selectOverviewNpa(current).charts.every(chart => current.charts.includes(chart)));
+ });
+
 test('NPA keeps wholly suppressed cohort coverage table-only and discloses only its chosen source requirements', () => {
   const cohort = { ...chartFixture('cohort-outcomes', [null], ['2026-01']), unavailableReason: 'Below 10 known outcomes', coverageLabel: 'Known outcomes', coverage: [{ group: '2026-01', present: 4, total: 6 }] };
   const currentRequirement = { id: 'reference-npa-tenure', family: 'Current only', fields: ['tenureMonths'], reason: 'Current missing' };
