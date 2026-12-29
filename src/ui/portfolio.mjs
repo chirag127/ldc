@@ -185,6 +185,17 @@ export function selectPortfolioCharts(result, tabId, historyResult = null) {
   return selected;
 }
 
+/** A single dated evidence source; never mix historical and current outcomes. */
+export function selectOverviewNpa(result, historyResult = null) {
+  const source = historyResult ?? result;
+  const wanted = new Set(['reference-npa-tenure', 'reference-npa-ticket', 'reference-npa-frequency', 'reference-npa-score', 'reference-npa-apr', 'reference-npa-grade', 'cohort-outcomes', 'reference-score-tenure-npa', 'reference-amount-score-npa', 'reference-grade-tenure-npa']);
+  const charts = selectPortfolioCharts(null, 'history', source).filter(chart => wanted.has(chart.id));
+  const order = [...wanted];
+  charts.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  const unavailable = (source?.referenceRequirements || []).filter(item => item.id.startsWith('reference-npa-'));
+  return { charts, unavailable, historical: historyResult != null };
+}
+
 export function createPortfolioViews({ state, render, openImport, downloadTemplate, chartPanel }) {
   const privateLedger = createPrivateLedger({ state, render });
   const historicalLedger = createPrivateLedger({ state: {
@@ -445,6 +456,21 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
     }
     return node;
   }
+  function npaOverview() {
+    const selection = selectOverviewNpa(state.result, state.history?.result);
+    const snapshot = selection.historical ? state.history.snapshot : state.snapshot;
+    const source = selection.historical ? state.history.result : state.result;
+    const section = panel('Which financial categories have more observed NPA?', `${selection.historical ? 'Historical' : 'Current filtered'} capture: ${snapshot.capturedAt || 'Not supplied'} · ${integer.format(source.summary.count)} loans in this evidence scope. ${selection.historical ? 'Current filters do not apply to this separate historical capture.' : `Analysis as of ${state.filters.asOf}.`}`);
+    section.classList.add('portfolio-tabpanel');
+    section.append(notice('Compare rates alongside their known-outcome denominators, missing labels and sample sizes in each accessible table. A larger NPA count can simply mean a larger group. These are dated observations, not predicted default probabilities or recommendations to lend or avoid a category. Differences in follow-up and selection matter; captures are never combined.', true));
+    if (selection.charts.length) {
+      const grid = el('div', 'chart-grid');
+      for (const chart of selection.charts) grid.append(chartPanel(chart));
+      section.append(grid);
+    } else section.append(notice('No financial category has enough eligible observed NPA labels to plot a rate. At least 10 known outcomes in a supplied category are required. Missing outcomes, DPD and outstanding balances are not converted into NPA labels.', true));
+    if (selection.unavailable.length) section.append(el('p', 'rule-note', `Unavailable comparisons: ${selection.unavailable.map(item => item.family.replace('Observed NPA rate by ', '')).join('; ')}. Required category values, comparable currency units or sufficient eligible outcomes are missing. No substitute series is generated.`));
+    return section;
+  }
   function overviewView() {
     if (!state.snapshot) return append(el('div'), emptyState(), steps());
     const node = el('div');
@@ -457,7 +483,7 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
     node.append(notice('Research only. No returns guarantee. Amounts use source units; do not mix currencies. Current balances and historical outcome evidence remain separate.', true));
     if (!state.snapshot.complete || state.result.coverage.some((c) => c.present < c.total)) node.append(notice('Coverage warning: this snapshot is incomplete or has missing fields. Displayed totals can be partial. Check the Coverage tab before drawing conclusions.'));
     if (!state.rows.length) node.append(notice('No loans match this scope. Reset filters or import a snapshot with loans.', true));
-    node.append(categoryTabs());
+    node.append(npaOverview(), categoryTabs());
     return node;
   }
   function loansView() {

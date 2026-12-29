@@ -237,6 +237,29 @@ export function buildReferenceCharts(rows, context = {}) {
   }
 
   const outcomes = new Map(rows.map(row => [row, eligibleOutcome(row, context, cutoff)]));
+  for (const [id, title, getLabel, fields, monetary] of [
+    ['tenure', 'exact contractual tenure (months)', tenure, ['tenureMonths'], false],
+    ['ticket', 'invested ticket band', row => finite(row.amount) && row.amount >= 0 ? ticketBand(row) : MISSING, ['amount'], true],
+    ['frequency', 'supplied repayment frequency', frequency, ['attributes.repaymentFrequency'], false],
+    ['score', 'supplied credit-score band', row => finite(row.attributes?.creditScore) && row.attributes.creditScore >= 0 ? scoreBand(row) : MISSING, ['attributes.creditScore'], false],
+    ['apr', 'quoted APR band (%)', row => finite(row.apr) && row.apr >= 0 ? band(row.apr, [0, 5, 10, 15, 20, 30, 50]) : MISSING, ['apr'], false],
+    ['grade', 'supplied risk grade', grade, ['attributes.riskGrade'], false],
+  ]) {
+    const grouped = groups(rows, getLabel);
+    const evidence = grouped.map(([label, members]) => {
+      let known = 0, npa = 0;
+      for (const row of members) {
+        const value = outcomes.get(row);
+        if (typeof value === 'boolean') { known++; if (value) npa++; }
+      }
+      return [label, known >= 10 ? npa : null, known, members.length - known, members.length, known >= 10 ? npa / known * 100 : null];
+    });
+    categorical({ id: `npa-${id}`, title: `Observed NPA rate by ${title}`, tab: 'history', scope: 'history', monetary,
+      fields: [...fields, 'outcome'], supported: evidence.some(row => row[0] !== MISSING && finite(row[5])),
+      description: `${OUTCOME} NPA rate = observed NPA / known eligible outcomes, not all loans. Groups below 10 known outcomes show coverage only. Different loan ages, follow-up, selection and missing labels prevent causal or future-risk conclusions. ${BOUNDS}` },
+    evidence.map(row => row[0]), [{ name: 'Observed NPA (%)', data: evidence.map(row => row[5]) }],
+    { headers: ['Financial category', 'Observed NPA loans', 'Known outcomes', 'Missing / excluded outcomes', 'Total loans', 'Observed NPA (%)'], rows: evidence });
+  }
   function scatter(id, title, xKey, yKey, tab, monetary, scope = 'current', outcome = false) {
     const points = rows.map(row => [field(row, xKey), outcome ? outcomes.get(row) === null ? null : Number(outcomes.get(row)) : field(row, yKey)]).filter(([x, y]) => finite(x) && finite(y) && (yKey !== 'daysPastDue' || y >= 0));
     const known = points.length;

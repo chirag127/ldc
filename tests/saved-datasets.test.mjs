@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPortfolioLoader, parsePortfolioManifest, readSavedResponse, selectPortfolioCharts } from '../src/ui/portfolio.mjs';
+import { createPortfolioLoader, parsePortfolioManifest, readSavedResponse, selectPortfolioCharts, selectOverviewNpa } from '../src/ui/portfolio.mjs';
 import { parseImport, canonicalSnapshotContent } from '../src/imports.mjs';
 import { analyze } from '../src/analysis.mjs';
 import { createPrivateLedgerSession } from '../src/ui/private-ledger.mjs';
@@ -231,6 +231,20 @@ test('cancelled manifest never starts snapshot requests', async () => {
   const loader = createPortfolioLoader({ enabled: true, fetcher() { calls++; return pending; }, commit() { throw new Error('Unexpected commit'); } });
   const loading = loader.load(); loader.cancel(); release(json(manifestFor(current)));
   assert.equal(await loading, false); assert.equal(calls, 1);
+});
+
+test('Overview NPA uses one explicit source and never fills historical gaps from current outcomes', () => {
+  const result = (npa) => analyze(Array.from({ length: 10 }, (_, i) => ({ ...fixture().snapshot.rows[0], id: `test-${i}`, tenureMonths: 12, outcome: { npa, observedAt: '2026-10-20', source: 'Observed ledger' } })), { asOf: '2026-11-30' });
+  const current = result(false), history = result(true);
+  const selected = selectOverviewNpa(current, history);
+  assert.equal(selected.historical, true);
+  assert.ok(selected.charts.some(chart => chart.id === 'reference-npa-tenure'));
+  assert.ok(selected.charts.every(chart => history.charts.includes(chart)));
+  assert.equal(new Set(selected.charts.map(chart => chart.id)).size, selected.charts.length);
+  assert.ok(selectOverviewNpa(current).charts.every(chart => current.charts.includes(chart)));
+  assert.ok(selectOverviewNpa(current).charts.length > 0);
+  assert.deepEqual(selectOverviewNpa(current, { charts: [] }).charts, []);
+  assert.deepEqual(selectOverviewNpa({ charts: [] }).charts, []);
 });
 
 const portfolioTabs = ['exposure', 'repayment', 'earnings', 'risk', 'tenure', 'history', 'coverage'];

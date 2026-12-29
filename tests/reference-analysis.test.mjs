@@ -10,6 +10,25 @@ const chart = (result, id) => result.charts.find(item => item.id === `reference-
 const requirement = (result, id) => result.requirements.find(item => item.id === `reference-${id}`);
 const observed = (npa, observedAt = '2026-01-01', source = 'Servicer observed ledger') => ({ npa, observedAt, source, type: 'OBSERVED' });
 
+test('NPA financial categories disclose unequal denominators, suppression and excluded labels', () => {
+  const rows = [
+    ...Array.from({ length: 10 }, (_, i) => loan({ tenureMonths: 6, outcome: observed(i < 2) })),
+    ...Array.from({ length: 20 }, (_, i) => loan({ tenureMonths: 12, outcome: observed(i < 2) })),
+    loan({ tenureMonths: 6 }), loan({ tenureMonths: 6, outcome: observed(true, '2027-01-01') }),
+    loan({ tenureMonths: 6, outcome: observed(true, '2026-01-01', 'prediction model') }),
+    loan({ tenureMonths: 24, outcome: observed(true) }), loan({ tenureMonths: null, outcome: observed(false) }),
+  ];
+  const result = build(rows);
+  assert.deepEqual(chart(result, 'npa-tenure').table.rows, [
+    ['6', 2, 10, 3, 13, 20], ['12', 2, 20, 0, 20, 10], ['24', null, 1, 0, 1, null], ['Missing', null, 1, 0, 1, null],
+  ]);
+  for (const id of ['ticket', 'frequency', 'score', 'apr', 'grade']) assert.ok(chart(result, `npa-${id}`));
+  assert.equal(chart(build(rows.map(row => ({ ...row, tenureMonths: null }))), 'npa-tenure'), undefined);
+  const mixed = rows.map((row, i) => ({ ...row, attributes: { ...row.attributes, currency: i ? 'INR' : 'USD' } }));
+  assert.equal(chart(build(mixed), 'npa-ticket'), undefined);
+  assert.ok(chart(build(mixed), 'npa-tenure'));
+});
+
 test('signed values, supplied zeros and missing values retain their distinct meanings', () => {
   const rows = [loan({ fees: -10, netEarned: -40, amount: 100 }), loan({ fees: 0, netEarned: 0, amount: 0 }), loan({ fees: null, netEarned: null, amount: null }), loan({ fees: 5, netEarned: 10, amount: 100 })];
   const result = build(rows);
