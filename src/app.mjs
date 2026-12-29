@@ -35,6 +35,29 @@ let connection = null;
 let portfolioDatabase = null;
 let portfolioLoading = false;
 
+function setSidebarOpen(open) {
+  const sidebar = $('workspace-sidebar');
+  const toggle = $('toggle-sidebar');
+  const focusWasInside = sidebar.contains(document.activeElement);
+  sidebar.hidden = !open;
+  document.body.classList.toggle('sidebar-collapsed', !open);
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.textContent = open ? 'Hide sidebar' : 'Open sidebar';
+  if (!open && focusWasInside) toggle.focus();
+}
+$('toggle-sidebar').addEventListener('click', () => {
+  const open = $('workspace-sidebar').hidden;
+  setSidebarOpen(open);
+  if (open) $('close-sidebar').focus();
+});
+$('close-sidebar').addEventListener('click', () => setSidebarOpen(false));
+$('workspace-sidebar').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    setSidebarOpen(false);
+  }
+});
+
 function statusMessage(text, error = false) {
   $('session-status').textContent = text;
   $('session-status').classList.toggle('is-error', error);

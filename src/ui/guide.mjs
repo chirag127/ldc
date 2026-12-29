@@ -5,16 +5,16 @@ export function createGuideView({ downloadTemplate }) {
     const node = el('div');
     const localBridge = document.documentElement.dataset.localApi === 'enabled';
     node.append(notice(localBridge
-      ? 'The local API bridge is available below after pairing. Upstream authentication and compatibility remain unverified; local imports work independently.'
-      : 'This static website supports local imports only. Run the local Python bridge for explicitly authorized API reads; upstream compatibility remains unverified.'));
+      ? 'The Python API bridge is available below after pairing and any required hosted Access admission. Upstream authentication and compatibility remain unverified; local imports work independently.'
+      : 'Offline static hosting supports manual imports in browser memory. An optional Access-protected Hono/D1 backend can serve a privately saved portfolio without upstream login or mailbox access. Hosting availability does not establish upstream authentication.'));
     const p = panel('A safe integration path', 'Start with a snapshot you are authorized to use; inspect the coverage before interpreting the results.');
     const list = el('ol', 'guide-list');
     [
       'If your source requires authentication, sign in yourself through its normal interface. This app does not log in, extract OTPs, inspect email, or handle credentials.',
-      'Create a supported JSON snapshot using your own authorized data. Do not provide private names, email addresses, phone numbers, addresses, account identifiers, or authentication material.',
+      'Create a supported JSON snapshot using your own authorized data. Keep names and identity linkage out of the analytics snapshot: authorized private names may be loaded separately in Loan ledger using the exact matching dated identity file. Never import authentication material or unrelated contact/account details. Retained source loan IDs and financial values remain private.',
       'Import one snapshot. Review the import report, capture date, completeness declaration, field coverage, and any parser warnings.',
       'Use as-of, status, disbursement dates, and loan-ID filters to define the research scope. Filters apply to charts, the ledger, explorer, policy research, and local reports.',
-      'Download a minimized snapshot only when you intend to keep a local file. Closing or clearing the page removes the app’s in-memory data; downloaded files are not deleted.',
+      'Download a minimized snapshot only when you intend to keep a private local file. Clearing the session removes browser data, not downloads or a privately saved backend portfolio. Offline imports are held in memory; a configured private backend can load saved records again.',
     ].forEach((text) => list.append(el('li', '', text)));
     p.append(list, button('Download empty JSON template', downloadTemplate));
     node.append(p);
@@ -30,7 +30,10 @@ export function createGuideView({ downloadTemplate }) {
       'Imported balances, overdue observations, and statuses describe the captured snapshot, not a reconstructed historical portfolio. Filtering as-of does not recreate past balances.',
       'Dimension comparisons describe associations in the selected observations. They do not establish causal relationships or validate a lending strategy.',
       'Policy rules are research thresholds. Missing required observations cannot pass. There are no recommended live loans, lending actions, payments, or guarantees.',
-      'All processing is local to this page. There is no background service, cloud account, persistent browser storage, telemetry, or automatic download.',
+      'Analysis runs in this page. Offline static imports remain in browser memory without persistent browser storage, telemetry, automatic uploads, or automatic downloads. A configured private Python/SQLite or Access-protected Hono/D1 backend stores portfolio records separately; clearing browser data does not delete that database. Private ledger identities are separate from snapshot/report exports, but exports can retain exact source loan IDs and must never be published.',
+      'Unsupported analyses need the required dated records, exact linkage, and completeness evidence—not more charts, larger hosting quotas, or paid upgrades. Missing evidence remains unknown rather than being fabricated.',
+      'Root and subpath static builds, Cloudflare assets, Netlify, and manual GitHub Pages publication serve offline imports only. Provider free-tier quotas are conditional, not permanent guarantees. Hosting configs are prepared options, not evidence of deployment; no paid upgrades or financial writes are authorized.',
+      'Private references are inspiration only, never donor code or data. Local portal assets were incorrect; the home server fetched valid assets, but upstream authentication remains unverified. Access admission and offline success do not prove account access.',
     ].forEach((text) => bullets.append(el('li', '', text)));
     boundaries.append(bullets);
     node.append(boundaries);

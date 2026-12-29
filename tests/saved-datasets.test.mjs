@@ -45,6 +45,69 @@ test('manifest requires bounded capture metadata, ordered history and limitation
   ]) assert.throws(() => parsePortfolioManifest(JSON.stringify(invalid)), /invalid/);
 });
 
+test('manifest accepts an optional canonical generation and rejects malformed generations', () => {
+  const manifest = manifestFor(fixture());
+  const generation = '00000000-0000-4000-8000-000000000001';
+  assert.deepEqual(parsePortfolioManifest(JSON.stringify({ ...manifest, generation })), { ...manifest, generation });
+  for (const invalid of [null, 1, '', 'a'.repeat(9000), generation.toUpperCase().replace(/1$/, 'A'), `${generation},${generation}`]) {
+    assert.throws(() => parsePortfolioManifest(JSON.stringify({ ...manifest, generation: invalid })), /invalid/);
+  }
+});
+
+test('interleaved independent loads pin all payloads despite another manifest publication', async () => {
+  const oldGeneration = '00000000-0000-4000-8000-000000000001';
+  const newGeneration = '00000000-0000-4000-8000-000000000002';
+  const versions = new Map([
+    [oldGeneration, { current: fixture('11'), history: fixture('10') }],
+    [newGeneration, { current: fixture('12'), history: fixture('11') }],
+  ]);
+  let active = oldGeneration;
+  let release;
+  let started;
+  const pending = new Promise(resolve => { release = resolve; });
+  const snapshotStarted = new Promise(resolve => { started = resolve; });
+  const payloads = [];
+  const commits = [];
+  const fetcher = async (path, options) => {
+    const generation = new Headers(options.headers).get('X-LDC-Generation');
+    if (path === '/api/portfolio') {
+      assert.equal(generation, null);
+      const version = versions.get(active);
+      return json({ ...manifestFor(version.current, version.history), generation: active });
+    }
+    payloads.push({ path, generation });
+    const version = versions.get(generation);
+    assert.ok(version, 'Every payload must name its manifest generation');
+    if (generation === oldGeneration && path === '/api/portfolio/current/snapshot') {
+      started();
+      await pending;
+    }
+    const data = path.includes('/current/') ? version.current : version.history;
+    return json(path.endsWith('/identity') ? data.identity : data.input);
+  };
+  const loader = () => createPortfolioLoader({ enabled: true, fetcher, commit(snapshot, identity, history, manifest) {
+    const version = versions.get(manifest.generation);
+    assert.equal(snapshot.capturedAt, version.current.snapshot.capturedAt);
+    assert.equal(identity, JSON.stringify(version.current.identity));
+    assert.equal(history.snapshot.capturedAt, version.history.snapshot.capturedAt);
+    assert.equal(history.identityText, JSON.stringify(version.history.identity));
+    commits.push(manifest.generation);
+  } });
+  const earlier = loader().load();
+  await snapshotStarted;
+  active = newGeneration;
+  assert.equal(await loader().load(), true);
+  assert.deepEqual(commits, [newGeneration]);
+  release();
+  assert.equal(await earlier, true);
+  assert.deepEqual(commits, [newGeneration, oldGeneration]);
+  for (const generation of versions.keys()) {
+    assert.deepEqual(payloads.filter(item => item.generation === generation).map(item => item.path), [
+      '/api/portfolio/current/snapshot', '/api/portfolio/current/identity', '/api/portfolio/history/snapshot', '/api/portfolio/history/identity',
+    ]);
+  }
+});
+
 test('stream limit counts UTF-8 bytes despite dishonest content length and rejects invalid encoding', async () => {
   const encoded = new TextEncoder().encode('"é"');
   const response = () => new Response(new ReadableStream({ start(controller) {
@@ -73,6 +136,7 @@ test('one atomic commit binds current and history separately without merging ide
   const loader = createPortfolioLoader({ enabled: true, async fetcher(path, options) {
     requests.push(path);
     assert.equal(options.cache, 'no-store'); assert.equal(options.credentials, 'same-origin'); assert.equal(options.redirect, 'error');
+    assert.equal(new Headers(options.headers).get('X-LDC-Generation'), null);
     return transport(current, history)(path);
   }, commit(snapshot, text, historical, manifest) {
     commits++;
@@ -169,25 +233,63 @@ test('cancelled manifest never starts snapshot requests', async () => {
   assert.equal(await loading, false); assert.equal(calls, 1);
 });
 
-test('curated selection preserves analyzer charts and excludes unsupported plots and duplicates', () => {
-  const make = (id, values = [1], labels = ['Known']) => ({ id, title: id, category: 'exposure', option: { xAxis: { data: labels }, series: [{ data: values }] } });
-  const exposure = make('exposure');
-  const result = { charts: [make('unselected'), exposure, make('exposure'), make('concentration', [null]), { ...make('open-closed'), unavailableReason: 'Currency mismatch' }, make('status', [1], ['Missing'])] };
-  assert.deepEqual(selectPortfolioCharts(result, 'overview'), [exposure]);
+const portfolioTabs = ['exposure', 'repayment', 'earnings', 'risk', 'tenure', 'history', 'coverage'];
+const chartFixture = (id, values = [1], labels = ['Known']) => ({ id, title: id, category: 'deliberately-unrelated', option: { xAxis: { data: labels }, series: [{ data: values }] } });
+
+test('selection excludes unknown-only, unavailable, suppressed and nonfinite plots without dropping valid zeroes', () => {
+  const exposure = chartFixture('exposure', [0]);
+  const result = { charts: [chartFixture('unrecognized'), exposure, chartFixture('exposure'), chartFixture('concentration', [null]), { ...chartFixture('open-closed'), unavailableReason: 'Currency mismatch' }, chartFixture('status', [1], [' Missing ']), chartFixture('dimension-attributes.custom', [null, 1], ['Known', 'unknown'])] };
+  assert.deepEqual(selectPortfolioCharts(result, 'exposure'), [exposure]);
+  assert.deepEqual(selectPortfolioCharts(result, 'risk'), []);
   assert.deepEqual(selectPortfolioCharts(result, 'unknown'), []);
-  assert.deepEqual(selectPortfolioCharts(null, 'history'), []);
+  const history = { charts: [{ ...chartFixture('observed-outcomes'), suppressed: true }, chartFixture('demographic-gender', [null]), chartFixture('overdue', [1], ['unknown'])] };
+  assert.deepEqual(selectPortfolioCharts(result, 'history', history), []);
 });
 
-test('curated historical outcomes come from supplied historical analysis, not current balances', () => {
+test('all supported fixed and comparison contracts are classified once without quotas or category guesses', () => {
+  const fixed = {
+    exposure: ['status', 'open-closed', 'exposure', 'concentration'], repayment: ['cashflows'],
+    earnings: ['receipts-fees', 'earnings', 'realized-xirr'], risk: ['apr', 'risk-probability', 'dimension-attributes.custom'],
+    tenure: ['tenure', 'cohort', 'cohort-counts'],
+    history: ['overdue', 'outcome-coverage', 'observed-outcomes', 'cohort-outcomes', 'demographic-ageBand', 'demographic-incomeBand', 'demographic-gender', 'demographic-borrowerType'], coverage: ['data-coverage'],
+  };
+  const metrics = { amount: 'exposure', outstanding: 'exposure', principalReceived: 'repayment', netReceived: 'repayment', principalRecovery: 'repayment', receiptsToInvested: 'repayment', interestReceived: 'earnings', fees: 'earnings', netEarned: 'earnings', interestToInvested: 'earnings', feesToInvested: 'earnings', feesToInterest: 'earnings', earnedToInvested: 'earnings', npaCount: 'history', npaRate: 'history' };
+  const expected = new Map(Object.entries(fixed).flatMap(([tab, ids]) => ids.map((id) => [id, tab])));
+  const charts = [...expected.keys()].map((id) => chartFixture(id));
+  for (const dimension of ['status', 'cohort', 'tenure', 'apr', 'creditScore', 'riskBand', 'ageBand', 'incomeBand', 'gender', 'borrowerType']) {
+    for (const [metric, metricTab] of Object.entries(metrics)) {
+      const id = dimension === 'riskBand' && metric === 'amount' ? 'dimension-attributes.riskBand' : `comparison-${dimension}-${metric}`;
+      charts.push({ ...chartFixture(id), comparison: { dimension, metric } });
+      expected.set(id, metricTab === 'history' ? 'history' : ['cohort', 'tenure'].includes(dimension) ? 'tenure' : ['apr', 'creditScore', 'riskBand'].includes(dimension) ? 'risk' : metricTab);
+    }
+  }
+  const result = { charts };
+  const selected = portfolioTabs.flatMap((tab) => selectPortfolioCharts(result, tab, result).map((chart) => {
+    assert.equal(expected.get(chart.id), tab, chart.id);
+    assert.ok(charts.includes(chart), 'Analyzer objects are preserved');
+    return chart.id;
+  }));
+  assert.deepEqual(new Set(selected), new Set(expected.keys()));
+  assert.equal(selected.length, expected.size);
+});
+
+test('historical outcomes and DPD require explicit history while monetary charts stay current', () => {
   const historical = fixture();
-  historical.input.loans = Array.from({ length: 10 }, (_, index) => ({ ...historical.input.loans[0], id: `historical-${index}` }));
+  historical.input.loans = Array.from({ length: 10 }, (_, index) => ({ ...historical.input.loans[0], id: `historical-${index}`, amount: 900, netEarned: 90, daysPastDue: 95, disbursementDate: '2026-01-01' }));
   const historicalResult = analyze(parseImport(JSON.stringify(historical.input)).rows, { asOf: '2026-10-20' });
   const currentResult = analyze(fixture('11').snapshot.rows, { asOf: '2026-11-20' });
-  const selected = selectPortfolioCharts(historicalResult, 'history');
+  const selected = selectPortfolioCharts(currentResult, 'history', historicalResult);
   assert.ok(selected.some((chart) => chart.id === 'observed-outcomes'));
+  assert.ok(selected.some((chart) => chart.id === 'overdue'));
   assert.ok(selected.every((chart) => historicalResult.charts.includes(chart)));
   assert.equal(selected.some((chart) => currentResult.charts.includes(chart)), false);
-  const tabs = ['overview', 'recoveries', 'risk', 'history', 'coverage'];
-  const ids = tabs.flatMap((tab) => selectPortfolioCharts(historicalResult, tab).map((chart) => chart.id));
-  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(selected.some((chart) => ['exposure', 'earnings', 'cohort', 'receipts-fees', 'comparison-status-amount'].includes(chart.id)), false);
+  assert.deepEqual(selectPortfolioCharts(currentResult, 'history'), []);
+  const all = portfolioTabs.flatMap((tab) => selectPortfolioCharts(currentResult, tab, historicalResult));
+  assert.equal(new Set(all.map((chart) => chart.id)).size, all.length);
+  for (const tab of portfolioTabs.filter((id) => id !== 'history')) {
+    const charts = selectPortfolioCharts(currentResult, tab, historicalResult);
+    assert.ok(charts.every((chart) => currentResult.charts.includes(chart)));
+    assert.ok(charts.every((chart) => chart.id !== 'overdue' && !['npaCount', 'npaRate'].includes(chart.comparison?.metric)));
+  }
 });

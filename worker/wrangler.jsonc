@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "ldc-protected-portfolio",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  }
+  // Deliberately not deploy-ready: the operator must add a DB D1 binding,
+  // a protected custom-domain route, and PUBLIC_ORIGIN, ACCESS_ISSUER and
+  // ACCESS_AUDIENCE variables. No account or database identifiers belong here.
+  // These are Worker configuration variables, separate from the Python client's
+  // root .env.example; ASSETS and DB are bindings, not dotenv values.
+  // Missing bindings or variables cause every request to fail closed.
+}

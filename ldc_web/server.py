@@ -38,7 +38,7 @@ ASSETS = {
     '/vendor/recharts-runtime.mjs': ('vendor/recharts-runtime.mjs', 'text/javascript'),
     '/vendor/oriz-theme.css': ('vendor/oriz-theme.css', 'text/css'),
     **{f'/src/{name}.mjs': (f'src/{name}.mjs', 'text/javascript') for name in
-       ('app', 'imports', 'analysis', 'ui/dom', 'ui/charts', 'ui/portfolio', 'ui/research', 'ui/guide', 'ui/connection', 'ui/private-ledger')},
+       ('app', 'imports', 'analysis', 'reference-analysis', 'ui/dom', 'ui/charts', 'ui/portfolio', 'ui/research', 'ui/guide', 'ui/connection', 'ui/private-ledger')},
 }
 FIELDS = {
     'portfolio_summary': {'investment_type', 'loan_type', 'tenure', 'order_status', 'order_id', 'order_ids', 'product_breakdown'},

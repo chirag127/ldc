@@ -57,24 +57,80 @@ export function mountConnection(container) {
     forbidden: 'The bridge rejected this request origin or security headers.',
     body_limit: 'Request exceeds the local size limit.'
   };
+  let savedOnly = false;
+  let busy = false;
+  const updateControls = () => {
+    check.disabled = busy || controller.signal.aborted;
+    for (const control of [pair, read, secret, operation, parameters]) control.disabled = busy || savedOnly || controller.signal.aborted;
+  };
   const request = async (path, options = {}) => {
-    const response = await fetch(path, { ...options, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-    if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('Local bridge unavailable. Launch python web_server.py; the static preview has no API.');
-    const data = await response.json();
-    if (!response.ok) throw new Error(errors[data.error] || 'The read failed. No fresh data is available.');
-    return data;
+    const pending = new AbortController();
+    let reader;
+    let timer;
+    const cancelReader = () => { if (reader) void reader.cancel().catch(() => {}); };
+    const abort = () => { pending.abort(); cancelReader(); };
+    const deadline = new Promise((_, reject) => {
+      pending.signal.addEventListener('abort', () => reject(new Error('Local request timed out or was cancelled; no fresh data is available.')), { once: true });
+    });
+    controller.signal.addEventListener('abort', abort, { once: true });
+    timer = setTimeout(abort, 15000);
+    if (controller.signal.aborted) abort();
+    const transfer = async () => {
+      const response = await fetch(path, { ...options, credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', redirect: 'error', signal: pending.signal });
+      const limit = path === '/api/read' ? 40000 : 65536;
+      const mediaType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+      if (pending.signal.aborted || response.redirected || response.status >= 300 && response.status < 400 || mediaType !== 'application/json' || !response.body) {
+        if (response.body) void response.body.cancel().catch(() => {});
+        throw new Error();
+      }
+      reader = response.body.getReader();
+      const declared = response.headers.get('content-length');
+      if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > limit)) throw new Error();
+      const decoder = new TextDecoder('utf-8', { fatal: true });
+      let bytes = 0;
+      let text = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (pending.signal.aborted) throw new Error();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > limit) throw new Error();
+        text += decoder.decode(value, { stream: true });
+      }
+      text += decoder.decode();
+      const data = JSON.parse(text);
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error();
+      return { response, data };
+    };
+    try {
+      let result;
+      try { result = await Promise.race([deadline, transfer()]); }
+      catch {
+        throw new Error(pending.signal.aborted ? 'Local request timed out or was cancelled; no fresh data is available.' : 'Local API response unavailable or invalid; no fresh data is available.');
+      }
+      if (!result.response.ok) throw new Error(Object.hasOwn(errors, result.data.error) ? errors[result.data.error] : 'The read failed. No fresh data is available.');
+      return result.data;
+    } finally {
+      clearTimeout(timer);
+      controller.signal.removeEventListener('abort', abort);
+      cancelReader();
+    }
   };
   const run = async (action) => {
-    for (const button of [pair, check, read]) button.disabled = true;
+    if (busy || controller.signal.aborted) return;
+    busy = true;
+    updateControls();
     output.textContent = '';
     try { await action(); }
     catch (error) {
-      if (!controller.signal.aborted) state.textContent = error instanceof TypeError ? 'Local bridge unavailable; no data was read.' : (error instanceof Error ? error.message : 'Request failed; no fresh data is available.');
+      if (!controller.signal.aborted) state.textContent = error instanceof Error ? error.message : 'Request failed; no fresh data is available.';
     } finally {
-      for (const button of [pair, check, read]) button.disabled = false;
+      busy = false;
+      updateControls();
     }
   };
   pair.addEventListener('click', () => run(async () => {
+    if (savedOnly) return;
     const value = secret.value.trim();
     secret.value = '';
     if (!value) throw new Error('Enter the one-time pairing secret.');
@@ -83,9 +139,17 @@ export function mountConnection(container) {
   }), { signal: controller.signal });
   check.addEventListener('click', () => run(async () => {
     const data = await request('/api/status');
-    state.textContent = `${data.paired ? 'Paired locally.' : 'Not paired locally.'} Upstream authentication unknown; API compatibility is source-inferred only.`;
+    savedOnly = data.mode === 'saved-only';
+    if (savedOnly) {
+      secret.value = '';
+      note.textContent = 'Saved-only hosting has no upstream pairing or read capability. Saved data does not establish upstream authentication or freshness.';
+      state.textContent = 'Saved-only hosting. Upstream unavailable; pairing and live reads are disabled. Saved data freshness remains unknown.';
+    } else {
+      state.textContent = `${data.paired === true ? 'Paired locally.' : data.paired === false ? 'Not paired locally.' : 'Local pairing unknown.'} Upstream authentication unknown; API compatibility is source-inferred only.`;
+    }
   }), { signal: controller.signal });
   read.addEventListener('click', () => run(async () => {
+    if (savedOnly) return;
     let inputs;
     try { inputs = JSON.parse(parameters.value); } catch { throw new Error('Parameters must be a JSON object.'); }
     if (!inputs || Array.isArray(inputs) || typeof inputs !== 'object') throw new Error('Parameters must be a JSON object.');
@@ -94,9 +158,9 @@ export function mountConnection(container) {
     state.textContent = 'Reading explicitly selected operation…';
     const data = await request('/api/read', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LDC-Request': 'read' }, body });
     output.textContent = JSON.stringify(data, null, 2);
-    state.textContent = data.ok ? 'A bounded sanitized response was received. Completeness and upstream data freshness remain unknown; inspect truncation and omissions below.' : 'The upstream response reports a partial failure. This is not a complete successful read.';
+    state.textContent = data.ok === true ? 'A bounded sanitized response was received. Completeness and upstream data freshness remain unknown; inspect truncation and omissions below.' : 'The upstream response does not establish a complete successful read; inspect errors and omissions below.';
   }), { signal: controller.signal });
   section.append(heading, note, state, secretLabel, pair, check, operationLabel, parametersLabel, example, read, output);
   container.append(section);
-  return { destroy() { controller.abort(); secret.value = ''; output.textContent = ''; section.remove(); } };
+  return { destroy() { controller.abort(); updateControls(); secret.value = ''; output.textContent = ''; section.remove(); } };
 }

@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const assets = [
   ['index.html', 'index.html'],
-  ...['app.mjs', 'imports.mjs', 'analysis.mjs', 'styles.css'].map(name => [`src/${name}`, `src/${name}`]),
+  ...['app.mjs', 'imports.mjs', 'analysis.mjs', 'reference-analysis.mjs', 'styles.css'].map(name => [`src/${name}`, `src/${name}`]),
   ...['dom', 'charts', 'portfolio', 'research', 'guide', 'connection', 'private-ledger'].map(name => [`src/ui/${name}.mjs`, `src/ui/${name}.mjs`]),
   ['openapi/upstream.json', 'openapi/upstream.json'],
   ['vendor/recharts-runtime.mjs', 'vendor/recharts-runtime.mjs'],
@@ -47,14 +47,14 @@ async function fixture(t) {
   return root;
 }
 
-function build(root) {
-  const result = spawnSync(process.execPath, [path.join(root, 'scripts/build-static.mjs')], { encoding: 'utf8', timeout: 5000 });
+function build(root, args = []) {
+  const result = spawnSync(process.execPath, [path.join(root, 'scripts/build-static.mjs'), ...args], { encoding: 'utf8', timeout: 5000 });
   assert.ifError(result.error);
   return result;
 }
 
-function succeeds(root) {
-  const result = build(root);
+function succeeds(root, args = []) {
+  const result = build(root, args);
   assert.equal(result.status, 0, result.stderr);
 }
 
@@ -73,10 +73,10 @@ async function snapshot(directory, relative = '') {
   return entries;
 }
 
-async function rejectsUnchanged(root, pattern) {
+async function rejectsUnchanged(root, pattern, args = []) {
   const output = path.join(root, 'dist');
   const before = await snapshot(output);
-  const result = build(root);
+  const result = build(root, args);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, pattern);
   assert.deepEqual(await snapshot(output), before);
@@ -105,6 +105,59 @@ test('build copies only allowlisted assets and refreshes an existing clean outpu
   succeeds(root);
   assert.equal(await readFile(path.join(root, 'dist/src/app.mjs'), 'utf8'), 'updated synthetic asset');
 });
+
+for (const base of [undefined, '/', '/ldc/', '/tools/ldc-2/']) {
+  test(`build emits portable asset URLs for ${base ?? 'default root'} without changing sources`, async t => {
+    const root = await fixture(t);
+    const prefix = base ?? '/';
+    const html = `<meta content="connect-src 'none'">
+<link href="/vendor/oriz-theme.css"><link href='/src/styles.css'>
+<script type="module" src="/src/app.mjs"></script>
+<a href="/openapi/upstream.json">Contract</a>
+<a href="/api/status">API</a><a href="https://example.invalid/src/app.mjs">External</a>
+<a href="//example.invalid/src/app.mjs">Origin</a><a href="#local">Fragment</a>`;
+    const charts = "export const load = () => import('/vendor/recharts-runtime.mjs');\nconst api = '/api/status';\n";
+    await put(root, 'index.html', html);
+    await put(root, 'src/ui/charts.mjs', charts);
+    await put(root, 'src/app.mjs', "import './ui/charts.mjs';\nconst api = '/api/status';\n");
+    await put(root, 'runtime/credentials.json', 'synthetic excluded private marker');
+    succeeds(root, base === undefined ? [] : ['--base-path', base]);
+    const generated = await readFile(path.join(root, 'dist/index.html'), 'utf8');
+    for (const asset of ['vendor/oriz-theme.css', 'src/styles.css', 'src/app.mjs', 'openapi/upstream.json']) {
+      assert.ok(generated.includes(`${prefix}${asset}`), asset);
+      const url = new URL(`${prefix}${asset}`, `https://example.invalid${prefix}`);
+      assert.equal(url.pathname, `${prefix}${asset}`);
+      assert.ok(await readFile(path.join(root, 'dist', url.pathname.slice(prefix.length))));
+    }
+    for (const unchanged of ['/api/status', 'https://example.invalid/src/app.mjs', '//example.invalid/src/app.mjs', '#local']) {
+      assert.ok(generated.includes(`"${unchanged}"`), unchanged);
+    }
+    assert.equal(await readFile(path.join(root, 'dist/src/ui/charts.mjs'), 'utf8'), charts.replace("'/vendor/", `'${prefix}vendor/`));
+    assert.equal(await readFile(path.join(root, 'src/ui/charts.mjs'), 'utf8'), charts);
+    assert.equal(await readFile(path.join(root, 'index.html'), 'utf8'), html);
+    assert.deepEqual(await readFile(path.join(root, 'dist/src/app.mjs')), await readFile(path.join(root, 'src/app.mjs')));
+    assert.deepEqual((await snapshot(path.join(root, 'dist'))).filter(([, type]) => type === 'file').map(([name]) => name).sort(), assets.map(([, name]) => name).sort());
+    succeeds(root);
+    assert.equal(await readFile(path.join(root, 'dist/src/ui/charts.mjs'), 'utf8'), charts);
+    assert.equal(await readFile(path.join(root, 'dist/index.html'), 'utf8'), html);
+  });
+}
+
+for (const base of ['', 'ldc', '/ldc', '//host/', 'https://host/', '/../', '/ldc/../', '/./', '/ldc//', '/%2e%2e/', '/ldc\\x/', '/ldc/?x', '/ldc/#x', '/a b/', '/a\n/']) {
+  test(`build rejects malformed base ${JSON.stringify(base)} before touching output`, async t => {
+    const root = await fixture(t);
+    succeeds(root);
+    await rejectsUnchanged(root, /Invalid base path/, ['--base-path', base]);
+  });
+}
+
+for (const args of [['--base-path'], ['--unknown', '/'], ['--base-path', '/', '--base-path', '/ldc/']]) {
+  test(`build rejects malformed arguments ${JSON.stringify(args)}`, async t => {
+    const root = await fixture(t);
+    succeeds(root);
+    await rejectsUnchanged(root, /Usage:/, args);
+  });
+}
 
 for (const extra of ['private.json', 'src/ui/private.json', 'unused-directory/']) {
   test(`build rejects unexpected output ${extra} without modifying previous output`, async t => {

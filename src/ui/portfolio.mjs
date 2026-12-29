@@ -52,10 +52,12 @@ export function parsePortfolioManifest(text) {
   };
   if (!value || value.ok !== true || !Array.isArray(value.limitations) || value.limitations.length > 32
     || value.limitations.some((item) => typeof item !== 'string' || !item.trim() || item.length > 2000)) invalid();
+  if (Object.hasOwn(value, 'generation') && (typeof value.generation !== 'string' || value.generation.length !== 36
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value.generation))) invalid();
   const current = capture(value.current);
   const history = value.history === null ? null : capture(value.history);
   if (history && Date.parse(history.capturedAt) >= Date.parse(current.capturedAt)) invalid();
-  return { ok: true, current, history, limitations: value.limitations };
+  return { ok: true, current, history, limitations: value.limitations, ...(Object.hasOwn(value, 'generation') ? { generation: value.generation } : {}) };
 }
 
 /** All-or-nothing workspace preparation; generation checks also cover transports ignoring abort. */
@@ -63,8 +65,8 @@ export function createPortfolioLoader({ enabled, fetcher = globalThis.fetch, com
   let generation = 0;
   let controller = null;
   const cancel = () => { generation++; controller?.abort(); controller = null; };
-  const request = async (path, maxBytes, signal) => readSavedResponse(await fetcher(path, {
-    signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json' },
+  const request = async (path, maxBytes, signal, pinnedGeneration) => readSavedResponse(await fetcher(path, {
+    signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json', ...(pinnedGeneration ? { 'X-LDC-Generation': pinnedGeneration } : {}) },
   }), maxBytes);
   return {
     cancel,
@@ -74,15 +76,15 @@ export function createPortfolioLoader({ enabled, fetcher = globalThis.fetch, com
       controller = new AbortController();
       const token = generation;
       const signal = controller.signal;
-      const pair = async (kind, expected) => {
-        const snapshotText = await request(`/api/portfolio/${kind}/snapshot`, MAX_SNAPSHOT_BYTES, signal);
+      const pair = async (kind, expected, pinnedGeneration) => {
+        const snapshotText = await request(`/api/portfolio/${kind}/snapshot`, MAX_SNAPSHOT_BYTES, signal, pinnedGeneration);
         if (token !== generation) return null;
         let snapshot;
         try {
           snapshot = parseImport(snapshotText);
           if (snapshot.reconciliation || snapshot.capturedAt !== expected.capturedAt || snapshot.rows.length !== expected.rowCount) throw new Error();
         } catch { throw new Error('Portfolio snapshot does not match its manifest. Current data is unchanged.'); }
-        const identityText = await request(`/api/portfolio/${kind}/identity`, MAX_PRIVATE_IDENTITY_BYTES, signal);
+        const identityText = await request(`/api/portfolio/${kind}/identity`, MAX_PRIVATE_IDENTITY_BYTES, signal, pinnedGeneration);
         if (token !== generation) return null;
         try { parsePrivateCrosswalk(identityText, snapshot); }
         catch { throw new Error('Private identity could not be matched. Current data is unchanged.'); }
@@ -92,9 +94,9 @@ export function createPortfolioLoader({ enabled, fetcher = globalThis.fetch, com
         const text = await request('/api/portfolio', 64 * 1024, signal);
         if (token !== generation) return false;
         const manifest = parsePortfolioManifest(text);
-        const current = await pair('current', manifest.current);
+        const current = await pair('current', manifest.current, manifest.generation);
         if (token !== generation) return false;
-        const history = manifest.history ? await pair('history', manifest.history) : null;
+        const history = manifest.history ? await pair('history', manifest.history, manifest.generation) : null;
         if (token !== generation) return false;
         commit(current.snapshot, current.identityText, history, manifest);
         controller = null;
@@ -109,28 +111,78 @@ export function createPortfolioLoader({ enabled, fetcher = globalThis.fetch, com
   };
 }
 
-// Each selection answers a different question; unavailable analyses are never replaced by filler.
+// One classification per analyzer contract; no quotas or inferred replacement plots.
 const PORTFOLIO_TABS = [
-  { id: 'overview', label: 'Overview & exposure', charts: ['status', 'open-closed', 'exposure', 'concentration'] },
-  { id: 'recoveries', label: 'Recoveries & returns', charts: ['receipts-fees', 'comparison-status-principalRecovery', 'cashflows', 'realized-xirr'] },
-  { id: 'risk', label: 'Risk', charts: ['overdue', 'apr', 'tenure', 'dimension-attributes.riskBand', 'risk-probability'] },
-  { id: 'history', label: 'Historical outcomes', charts: ['outcome-coverage', 'observed-outcomes', 'cohort-outcomes', 'demographic-ageBand', 'demographic-incomeBand'] },
-  { id: 'coverage', label: 'Coverage', charts: ['data-coverage'] },
+  { id: 'exposure', label: 'Exposure' },
+  { id: 'repayment', label: 'Repayment & reconciliation' },
+  { id: 'earnings', label: 'Earnings & fees' },
+  { id: 'risk', label: 'Delinquency & risk' },
+  { id: 'tenure', label: 'Tenure & cohorts' },
+  { id: 'history', label: 'Historical evidence' },
+  { id: 'coverage', label: 'Coverage' },
 ];
-
-/** Preserve the analyzer's IDs, titles, categories and evidence; never synthesize plots. */
-export function selectPortfolioCharts(result, tabId) {
-  const tab = PORTFOLIO_TABS.find((entry) => entry.id === tabId);
-  if (!tab) return [];
-  const available = new Map();
-  for (const chart of result?.charts || []) {
-    if (available.has(chart.id) || chart.unavailableReason) continue;
-    const labels = chart.option?.xAxis?.data || [];
-    if (labels.length && labels.every((label) => ['Missing', 'unknown'].includes(label))) continue;
-    const values = chart.option?.series || [];
-    if (values.some((series) => series.data?.some((value) => Number.isFinite(value)))) available.set(chart.id, chart);
+const CHART_TABS = new Map([
+  ...['status', 'open-closed', 'exposure', 'concentration'].map((id) => [id, 'exposure']),
+  ['cashflows', 'repayment'],
+  ...['receipts-fees', 'earnings', 'realized-xirr'].map((id) => [id, 'earnings']),
+  ...['apr', 'risk-probability'].map((id) => [id, 'risk']),
+  ...['tenure', 'cohort', 'cohort-counts'].map((id) => [id, 'tenure']),
+  ...['overdue', 'outcome-coverage', 'observed-outcomes', 'cohort-outcomes', 'demographic-ageBand', 'demographic-incomeBand', 'demographic-gender', 'demographic-borrowerType'].map((id) => [id, 'history']),
+  ['data-coverage', 'coverage'],
+]);
+const COMPARISON_DIMENSIONS = new Map([
+  ['status', 'Status comparisons'], ['cohort', 'Disbursement-month comparisons'], ['tenure', 'Tenure-band comparisons'],
+  ['apr', 'APR-band comparisons'], ['creditScore', 'Credit-score comparisons'], ['riskBand', 'Risk-band comparisons'],
+  ['ageBand', 'Descriptive age-band comparisons'], ['incomeBand', 'Descriptive income-band comparisons'],
+  ['gender', 'Descriptive gender comparisons'], ['borrowerType', 'Descriptive borrower-type comparisons'],
+]);
+const COMPARISON_TABS = new Map([
+  ...['amount', 'outstanding'].map((metric) => [metric, 'exposure']),
+  ...['principalReceived', 'netReceived', 'principalRecovery', 'receiptsToInvested'].map((metric) => [metric, 'repayment']),
+  ...['interestReceived', 'fees', 'netEarned', 'interestToInvested', 'feesToInvested', 'feesToInterest', 'earnedToInvested'].map((metric) => [metric, 'earnings']),
+  ...['npaCount', 'npaRate'].map((metric) => [metric, 'history']),
+]);
+function chartTab(chart) {
+  if (chart.id?.startsWith('reference-')) return PORTFOLIO_TABS.some((tab) => tab.id === chart.tab) ? chart.tab : null;
+  if (chart.comparison) {
+    const { dimension, metric } = chart.comparison;
+    if (!COMPARISON_DIMENSIONS.has(dimension) || !COMPARISON_TABS.has(metric)) return null;
+    if (metric === 'npaCount' || metric === 'npaRate') return 'history';
+    if (dimension === 'tenure' || dimension === 'cohort') return 'tenure';
+    if (['apr', 'creditScore', 'riskBand'].includes(dimension)) return 'risk';
+    return COMPARISON_TABS.get(metric);
   }
-  return tab.charts.flatMap((id) => available.has(id) ? [available.get(id)] : []);
+  return CHART_TABS.get(chart.id) || (chart.id?.startsWith('dimension-attributes.') ? 'risk' : null);
+}
+
+/** Preserve analyzer objects. History is explicit and never falls back to current data. */
+export function selectPortfolioCharts(result, tabId, historyResult = null) {
+  if (!PORTFOLIO_TABS.some((tab) => tab.id === tabId)) return [];
+  const selected = [];
+  const seen = new Set();
+  const source = tabId === 'history' ? historyResult : result;
+  for (const chart of source?.charts || []) {
+    if (seen.has(chart.id) || chart.unavailableReason || chart.suppressed || chartTab(chart) !== tabId) continue;
+    if (chart.id?.startsWith('reference-')) {
+      if ((tabId === 'history') !== (chart.scope === 'history')) continue;
+      const visual = chart.visual;
+      const supported = visual?.kind === 'heatmap'
+        ? visual.cells.some((cell) => Number.isFinite(cell.value))
+        : visual?.kind === 'box'
+          ? visual.groups.some((group) => [group.min, group.q1, group.median, group.q3, group.max].every(Number.isFinite))
+          : (chart.option?.series || []).some((series) => series.data?.some((value) => Array.isArray(value) ? value.length >= 2 && value.every(Number.isFinite) : Number.isFinite(value)));
+      if (!supported) continue;
+      seen.add(chart.id);
+      selected.push(chart);
+      continue;
+    }
+    const labels = chart.option?.xAxis?.data || [];
+    const known = (index) => !labels.length || !['missing', 'unknown', ''].includes(String(labels[index] ?? '').trim().toLowerCase());
+    if (!(chart.option?.series || []).some((series) => series.data?.some((value, index) => Number.isFinite(value) && known(index)))) continue;
+    seen.add(chart.id);
+    selected.push(chart);
+  }
+  return selected;
 }
 
 export function createPortfolioViews({ state, render, openImport, downloadTemplate, chartPanel }) {
@@ -277,9 +329,49 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
     ]), `Historical demographic NPA comparisons — ${state.history.snapshot.capturedAt}`));
     return p;
   }
+  function recordsNeeded(tabId) {
+    const records = {
+      exposure: [['Borrower concentration', 'Requires stable borrower IDs linking all loans and complete, same-date outstanding balances. Names and loan-level concentration cannot establish borrower exposure.']],
+      repayment: [['Scheduled versus actual payments', 'Requires versioned per-loan due dates and scheduled principal/interest, actual dated payments with allocations, stable loan IDs, reversals and adjustments. Cumulative receipts cannot establish missed instalments or reconcile timing.']],
+      earnings: [['XIRR', 'Requires signed, dated investor funding outflows and receipts, consistent currency and complete fee/reversal treatment, with an unambiguous solution. APR, cumulative receipts and outstanding balances are not substitutes.']],
+      risk: [['Roll rates', 'Requires repeated dated DPD states for the same stable loan IDs, consistent buckets and observation intervals, plus cures, closures and write-offs. A single DPD snapshot is not a transition matrix.']],
+      tenure: [['Vintage curves', 'Requires origination dates and repeated dated balances, payments and outcomes for stable loan IDs at comparable months-on-book. Calendar cohorts alone are not vintage performance curves.']],
+      history: [['Dated historical evidence', 'Outcome labels and supplied DPD describe only this capture. Separate current and historical captures without stable cross-capture IDs cannot establish roll rates, cures or vintage curves.']],
+    };
+    if (!records[tabId]) return null;
+    const node = el('aside', 'portfolio-records');
+    node.append(el('h3', '', 'Records needed'));
+    for (const [title, copy] of records[tabId]) node.append(append(el('p'), el('strong', '', `${title}: `), document.createTextNode(copy)));
+    const references = el('p', 'rule-note');
+    const occ = el('a', '', 'OCC installment-lending handbook');
+    occ.href = 'https://www.occ.gov/publications-and-resources/publications/comptrollers-handbook/files/installment-lending/pub-ch-installment-lending.pdf';
+    const xirr = el('a', '', 'Microsoft XIRR documentation');
+    xirr.href = 'https://support.microsoft.com/en-us/excel/functions/xirr-function';
+    references.append(document.createTextNode('Method references: '), occ, document.createTextNode(' · '), xirr, document.createTextNode('. These explain data requirements, not regulatory compliance or lending recommendations.'));
+    node.append(references);
+    return node;
+  }
+  function chartGroups(charts) {
+    const groups = new Map();
+    for (const chart of charts) {
+      const heading = chart.comparison ? COMPARISON_DIMENSIONS.get(chart.comparison.dimension) : 'Distributions and portfolio measures';
+      if (!groups.has(heading)) groups.set(heading, []);
+      groups.get(heading).push(chart);
+    }
+    const node = el('div');
+    for (const [heading, members] of groups) {
+      const section = el('section', 'portfolio-chart-section');
+      const grid = el('div', 'chart-grid');
+      section.append(el('h3', 'portfolio-group-heading', heading));
+      for (const chart of members) grid.append(chartPanel(chart));
+      section.append(grid);
+      node.append(section);
+    }
+    return node;
+  }
   function categoryTabs() {
     const node = el('section', 'portfolio-analysis');
-    if (!PORTFOLIO_TABS.some((tab) => tab.id === state.portfolioTab)) state.portfolioTab = 'overview';
+    if (!PORTFOLIO_TABS.some((tab) => tab.id === state.portfolioTab)) state.portfolioTab = 'exposure';
     const tabs = el('div', 'portfolio-tabs');
     tabs.setAttribute('role', 'tablist');
     tabs.setAttribute('aria-label', 'Portfolio analysis categories');
@@ -307,42 +399,49 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
     });
     node.append(tabs);
     for (const tab of PORTFOLIO_TABS) {
+      if (tab.id !== state.portfolioTab) continue;
       const content = el('div', 'portfolio-tabpanel');
       content.id = `portfolio-panel-${tab.id}`;
       content.setAttribute('role', 'tabpanel');
       content.setAttribute('aria-labelledby', `portfolio-tab-${tab.id}`);
       content.tabIndex = 0;
-      content.hidden = tab.id !== state.portfolioTab;
       node.append(content);
-      if (content.hidden) continue;
       const historical = tab.id === 'history';
       const result = historical ? state.history?.result : state.result;
       content.append(el('p', 'muted', historical ? historyScope() : `Current capture: ${state.snapshot.capturedAt || 'Not supplied'} · ${scopeNote()}`));
+      const needed = recordsNeeded(tab.id);
+      if (needed) content.append(needed);
       if (historical) {
         content.append(notice('Historical outcomes are evidence from a separate capture, not current balances or a portfolio transition. Captures are never summed and no cross-capture loan identity is inferred.', true));
         if (!state.history) {
           content.append(notice('Historical evidence is unavailable. Importing current data does not establish past outcomes.', true));
           continue;
         }
-        content.append(insightCards(['outcome-coverage', 'observed-npa', 'observed-npa-count'], result, historyScope()));
-      } else if (tab.id === 'overview') content.append(financialInterpretation(), insightCards(['largest-exposure', 'effective-loans']));
-      else if (tab.id === 'recoveries') {
-        content.append(insightCards(['principal-received', 'interest-received', 'fees', 'net-received', 'principal-recovery']));
+        content.append(insightCards(['outcome-coverage', 'observed-npa', 'observed-npa-count', 'overdue-rate', 'severe-dpd', 'dpd-coverage'], result, historyScope()));
+      } else if (tab.id === 'exposure') content.append(insightCards(['largest-exposure', 'effective-loans']));
+      else if (tab.id === 'repayment') content.append(financialInterpretation(), insightCards(['principal-received', 'net-received', 'principal-recovery']));
+      else if (tab.id === 'earnings') {
+        content.append(insightCards(['interest-received', 'fees']));
         content.append(notice(Number.isFinite(result.summary.xirrPercent) ? 'Actual cash-flow XIRR uses supplied dated funding and receipts only, not forecasts or outstanding terminal values.' : 'Realized returns are unavailable without usable actual dated cash flows and an unambiguous XIRR. Receipt totals and recovery ratios are not annualized returns.', true));
-      } else if (tab.id === 'risk') content.append(insightCards(['overdue-rate', 'severe-dpd', 'dpd-coverage']));
-      const charts = selectPortfolioCharts(result, tab.id);
-      if (charts.length) {
-        const grid = el('div', 'chart-grid');
-        for (const chart of charts) grid.append(chartPanel(chart));
-        content.append(grid);
-      } else content.append(notice('No supported charts are available for this category from the supplied fields. Missing observations are not inferred.', true));
+      } else if (tab.id === 'risk') content.append(notice('Supplied APR, credit and risk attributes are current-capture descriptions, not realized returns or outcomes. Dated DPD and observed outcomes are shown only in Historical evidence; they are not current delinquency or inferred transitions.', true));
+      const charts = selectPortfolioCharts(state.result, tab.id, state.history?.result);
+      if (charts.length) content.append(chartGroups(charts));
+      else content.append(notice('No supported charts are available for this category from the supplied fields. Missing observations are not inferred.', true));
       if (historical) {
         content.append(demographicComparisons());
         const ledger = panel('Historical private repayment evidence', historyScope());
         ledger.append(notice('This private table covers only the historical capture. Its own filters do not change current balances or establish cross-capture borrower matches. Source repayment amounts are cumulative observations, not a dated investor payment ledger.', true), historicalLedger.view());
         content.append(ledger);
       }
-      if (tab.id === 'coverage') content.append(coverage(), importReport());
+      if (tab.id === 'coverage') {
+        content.append(coverage(), importReport());
+        const requirements = state.result.referenceRequirements || [];
+        if (requirements.length) {
+          const missing = panel('Reference analyses requiring more records', 'These families are not plotted until their required evidence is supplied. Missing inputs are never replaced by forecasts or zeroes.');
+          missing.append(table(['Family', 'Required fields', 'Reason'], requirements.map((item) => [item.family, item.fields.join(', '), item.reason]), 'Reference chart evidence requirements'));
+          content.append(missing);
+        }
+      }
     }
     return node;
   }

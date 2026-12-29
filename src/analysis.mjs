@@ -1,3 +1,5 @@
+import { buildReferenceCharts } from './reference-analysis.mjs';
+
 const NUMERIC_FIELDS = ['amount', 'outstanding', 'principalReceived', 'interestReceived', 'fees', 'netReceived', 'netEarned', 'tenureMonths', 'apr', 'daysPastDue'];
 const LABELS = { amount: 'Invested', outstanding: 'Outstanding', principalReceived: 'Principal received', interestReceived: 'Interest received', fees: 'Fees', netReceived: 'Net received', netEarned: 'Net earned', tenureMonths: 'Tenure (months)', apr: 'APR (%)', daysPastDue: 'Days past due', status: 'Status' };
 const CURRENCY_LIMITATION = 'Monetary results are unavailable for mixed currencies or a mixture of specified and unspecified currencies. No exchange rates are assumed.';
@@ -342,6 +344,7 @@ function comparisonCatalog(rows, outcomes, comparable, currencyNote, snapshotNot
       chart.comparison = { dimension: dimension.key, metric: metric.key };
       chart.originalGroupCount = dimension.originalGroupCount;
       chart.coverage = values.map((item, index) => ({ group: dimension.groups[index][0], present: item.present, total: item.total }));
+      chart.coverageLabel = metric.outcome ? 'Known outcomes' : metric.field ? 'Present' : 'Matched';
       charts.push(chart);
     }
   }
@@ -428,7 +431,10 @@ export function analyze(rows, { asOf = new Date().toISOString().slice(0, 10) } =
   const cohorts = groupRows(rows, row => dateDay(row.disbursementDate) === null ? 'Missing' : row.disbursementDate.slice(0, 7));
   charts.push(groupedChart('cohort-counts', 'Cohort loan counts', 'Supplied disbursement month, including missing dates. Different cohort ages prevent like-for-like lifetime comparisons.', cohorts, [['count', 'Loans']]));
   const cohortOutcomes = cohorts.map(([, members]) => outcomeCounts(members, outcomes));
-  charts.push(bar('cohort-outcomes', 'Observed NPA rate by cohort (%)', OUTCOME_NOTE, cohorts.map(([label]) => label), [{ name: 'Observed NPA (%)', data: cohortOutcomes.map(item => item.npaRate) }], cohortOutcomes.some(item => !item.suppressed) ? undefined : 'No cohort has at least 10 known eligible outcomes.'));
+  const cohortChart = bar('cohort-outcomes', 'Observed NPA rate by cohort (%)', OUTCOME_NOTE, cohorts.map(([label]) => label), [{ name: 'Observed NPA (%)', data: cohortOutcomes.map(item => item.npaRate) }], cohortOutcomes.some(item => !item.suppressed) ? undefined : 'No cohort has at least 10 known eligible outcomes.');
+  cohortChart.coverage = cohortOutcomes.map((item, index) => ({ group: cohorts[index][0], present: item.knownOutcomes, total: item.total }));
+  cohortChart.coverageLabel = 'Known outcomes';
+  charts.push(cohortChart);
   for (const dimension of Object.keys(DEMOGRAPHICS)) {
     const comparisons = demographicComparisons.filter(item => item.dimension === dimension);
     charts.push(bar(`demographic-${dimension}`, `Observed NPA by ${dimension} (%)`, OUTCOME_NOTE + ' Unknown demographic labels remain a separate group; consult the comparison table for missing-label coverage.', comparisons.map(item => item.group), [{ name: 'Observed NPA (%)', data: comparisons.map(item => item.npaRate) }], comparisons.some(item => !item.suppressed) ? undefined : 'No group has at least 10 known eligible outcomes.'));
@@ -480,5 +486,7 @@ export function analyze(rows, { asOf = new Date().toISOString().slice(0, 10) } =
     const ratio = matchedRatio(rows, metric.numerator, metric.denominator);
     insights.push({ id: metric.key === 'principalRecovery' ? 'principal-recovery' : `ratio-${metric.key}`, title: metric.label, value: comparable ? ratio.value : null, kind: 'percent', note: `${ratio.present} of ${rows.length} loans have matched valid inputs. ${RATIO_NOTE}` + currencyNote });
   }
-  return { summary, coverage, charts, dimensions, insights, demographicComparisons, unavailableComparisons: catalog.unavailable, comparisonCatalog: { maximumCharts: 150, maximumGroupsPerChart: COMPARISON_GROUP_LIMIT, generatedCharts: catalog.charts.length } };
+  const reference = buildReferenceCharts(rows, { asOf, comparable, currencyNote, outcomes, realizedRate: (members) => realizedRate(members, cutoff) });
+  charts.push(...reference.charts);
+  return { summary, coverage, charts, dimensions, insights, demographicComparisons, referenceRequirements: reference.requirements, unavailableComparisons: catalog.unavailable, comparisonCatalog: { maximumCharts: 150, maximumGroupsPerChart: COMPARISON_GROUP_LIMIT, generatedCharts: catalog.charts.length } };
 }

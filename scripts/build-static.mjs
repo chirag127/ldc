@@ -1,8 +1,17 @@
-import { mkdir, copyFile, readFile, lstat, readdir, realpath } from 'node:fs/promises';
+import { mkdir, copyFile, readFile, writeFile, lstat, readdir, realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = await realpath(fileURLToPath(new URL('../', import.meta.url)));
+const args = process.argv.slice(2);
+if (args.length !== 0 && (args.length !== 2 || args[0] !== '--base-path')) {
+  throw new Error('Usage: node scripts/build-static.mjs [--base-path /path/]');
+}
+const basePath = args.length ? args[1] : '/';
+// Canonical URL paths only: no decoding, normalization, origin, or traversal.
+if (!/^\/(?:[A-Za-z0-9_-]+\/)*$/.test(basePath)) {
+  throw new Error('Invalid base path: use / or slash-delimited alphanumeric, underscore, or hyphen segments ending in /');
+}
 // Vendored @chirag127/oriz-theme/static.css distributable from its dist/static.css.
 // Include vendor/oriz-theme.css and third-party notices in server packages.
 const themeSource = 'vendor/oriz-theme.css';
@@ -11,6 +20,7 @@ const files = [
   ['src/app.mjs', 'src/app.mjs'],
   ['src/imports.mjs', 'src/imports.mjs'],
   ['src/analysis.mjs', 'src/analysis.mjs'],
+  ['src/reference-analysis.mjs', 'src/reference-analysis.mjs'],
   ['src/styles.css', 'src/styles.css'],
   ...['dom', 'charts', 'portfolio', 'research', 'guide', 'connection', 'private-ledger'].map(name => [`src/ui/${name}.mjs`, `src/ui/${name}.mjs`]),
   ['openapi/upstream.json', 'openapi/upstream.json'],
@@ -89,10 +99,27 @@ for (const [source] of files) {
 const html = await readFile(path.join(root, 'index.html'), 'utf8');
 if (!html.includes("connect-src 'none'")) throw new Error('Static build must disable browser network connections');
 
+function rewriteAssetReferences(source, content) {
+  if (basePath === '/') return content;
+  if (source === 'index.html') {
+    return content.replace(/\b(href|src)=(['"])\/([^'"]+)\2/g, (reference, attribute, quote, asset) =>
+      allowedFiles.has(asset) ? `${attribute}=${quote}${basePath}${asset}${quote}` : reference);
+  }
+  if (source === 'src/ui/charts.mjs') {
+    return content.replaceAll("import('/vendor/recharts-runtime.mjs')", `import('${basePath}vendor/recharts-runtime.mjs')`);
+  }
+  return content;
+}
+
 await mkdir(output, { recursive: true });
 for (const [source, destination] of files) {
   const target = path.join(output, destination);
   await mkdir(path.dirname(target), { recursive: true });
-  await copyFile(path.join(root, source), target);
+  if (basePath !== '/' && (source === 'index.html' || source === 'src/ui/charts.mjs')) {
+    const content = source === 'index.html' ? html : await readFile(path.join(root, source), 'utf8');
+    await writeFile(target, rewriteAssetReferences(source, content));
+  } else {
+    await copyFile(path.join(root, source), target);
+  }
 }
-console.log(`Static asset build complete: ${files.length} files; no private runtime copied.`);
+console.log(`Static asset build complete: ${files.length} files; base path ${basePath}; no private runtime copied.`);

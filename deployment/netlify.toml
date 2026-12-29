@@ -1,0 +1,8 @@
+# Select deployment as the Netlify package directory to discover this file.
+# The build base remains the repository root; publish only allowlisted dist assets.
+[build]
+  base = "."
+  command = "node scripts/build-static.mjs --base-path /"
+  publish = "dist"
+
+# No functions, API proxy, or SPA fallback: missing assets remain 404s.

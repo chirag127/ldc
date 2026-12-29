@@ -1,0 +1,11 @@
+{
+  "name": "ldc-static",
+  "compatibility_date": "2026-12-29",
+  // Paths are relative to this configuration file, not the invoking shell.
+  // Build from the repository root: node scripts/build-static.mjs --base-path /
+  // Assets only: no Worker entry point, API binding, or SPA fallback.
+  "assets": {
+    "directory": "../dist",
+    "not_found_handling": "none"
+  }
+}

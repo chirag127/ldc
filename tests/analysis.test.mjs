@@ -179,7 +179,6 @@ test('analysis is immutable, serializable, and keeps hostile labels out of HTML 
   const result = analyzeAt(rows);
   assert.deepEqual(rows, before);
   assert.doesNotThrow(() => JSON.stringify(result));
-  for (const chart of result.charts) assert.equal(chart.option.tooltip.renderMode, 'richText');
   assert.equal(result.charts.find(chart => chart.id === 'exposure').option.xAxis.data[0], rows[0].id);
 });
 
@@ -295,6 +294,30 @@ test('demographics, outcomes and cashflows remain immutable and result contract 
 
 const comparison = (result, dimension, metric) => result.charts.find(chart => chart.comparison?.dimension === dimension && chart.comparison.metric === metric);
 
+test('cohort rates retain eligible denominators and missing counts without releasing small outcomes', () => {
+  const rows = [
+    ...Array.from({ length: 10 }, () => loan({ disbursementDate: '2024-01-01', outcome: observed(false) })),
+    loan({ disbursementDate: '2024-01-01' }),
+    ...Array.from({ length: 9 }, () => loan({ disbursementDate: '2024-02-01', outcome: observed(true) })),
+    loan({ disbursementDate: '2024-02-01', outcome: observed(true, { source: 'Model prediction' }) }),
+    loan(),
+  ];
+  const result = analyzeAt(rows);
+  const cohort = result.charts.find(chart => chart.id === 'cohort-outcomes');
+  assert.deepEqual(cohort.option.series[0].data, [0, null, null]);
+  assert.deepEqual(cohort.coverage, [
+    { group: '2024-01', present: 10, total: 11 },
+    { group: '2024-02', present: 9, total: 10 },
+    { group: 'Missing', present: 0, total: 1 },
+  ]);
+  assert.equal(cohort.coverageLabel, 'Known outcomes');
+  const suppressed = analyzeAt(rows.slice(11)).charts.find(chart => chart.id === 'cohort-outcomes');
+  assert.match(suppressed.unavailableReason, /10 known/);
+  assert.deepEqual(suppressed.option.series[0].data, [null, null]);
+  assert.deepEqual(suppressed.coverage, cohort.coverage.slice(1));
+});
+
+
 test('supported catalog contains distinct financial comparisons, not placeholders or repeated pairs', () => {
   const rows = Array.from({ length: 20 }, (_, index) => loan({ id: `catalog-${index}`, status: index < 10 ? 'OPEN' : 'CLOSED', amount: 100, outstanding: 50, principalReceived: 50, interestReceived: 12, fees: 2, netReceived: 60, netEarned: 10, tenureMonths: 12, apr: 15, disbursementDate: '2024-01-01', attributes: { currency: 'USD', creditScore: 700, riskBand: 'A' }, demographics: { ageBand: '25-34', incomeBand: 'middle', gender: 'female', borrowerType: 'individual' }, outcome: observed(index % 2 === 0) }));
   const before = structuredClone(rows);
@@ -382,7 +405,6 @@ test('band boundaries and hostile supplied labels remain literal while unknown d
   assert.deepEqual(comparison(result, 'creditScore', 'amount').option.xAxis.data, ['650–<700', '700–<750', 'Missing']);
   assert.ok(comparison(result, 'riskBand', 'amount').option.xAxis.data.includes('<img onerror=alert(1)>'));
   assert.deepEqual(comparison(result, 'ageBand', 'amount').option.xAxis.data, ['25-34', 'unknown']);
-  for (const chart of result.charts) assert.equal(chart.option.tooltip.renderMode, 'richText');
 });
 
 test('dimension outcome comparisons suppress small known groups and exclude predicted or future labels', () => {

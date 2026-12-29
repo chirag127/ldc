@@ -8,7 +8,7 @@ SHA-256 values identify the checked-in browser artifacts. The static copy step p
 
 | Static-build artifact | Source artifact | SHA-256 |
 | --- | --- | --- |
-| `vendor/recharts-runtime.mjs` | Locally bundled React, ReactDOM, Recharts and their locked dependencies | `57522b8fd60e826db880c31d93d411be3325b8bb495f7fc49b287b03dab021bd` |
+| `vendor/recharts-runtime.mjs` | Locally bundled React, ReactDOM, Recharts and their locked dependencies | `d0fe5b0e7c8e6a824c504f0e513007e2776b9467613eb9b1d0f825b99c43ac33` |
 | `vendor/oriz-theme.css` | Vendored `@chirag127/oriz-theme@0.1.0/dist/static.css` | `41508fd15c63b339c84f26c7e3e262a3cfdd671e24c3d9b6f53cfdacfa8ba6ba` |
 
 ## React, Recharts and chart dependencies
@@ -51,6 +51,12 @@ The runtime uses React, ReactDOM and react-is **19.3.1**, and Recharts **3.11.3*
 | victory-vendor 38.2.1 | [MIT, ISC and BSD 3-Clause, including bundled-component notices](licenses/victory-vendor-LICENSE) | `victory-vendor/LICENSE.txt` |
 
 The browser runtime is local and self-contained; it does not fetch chart libraries from a CDN. Apache ECharts, zrender and tslib are no longer dependencies or distributed artifacts.
+
+The runtime also retains the complete embedded MIT notice for code adapted from clsx **2.1.1**, including its upstream copyright attribution. That attribution is licensing information, not portfolio data.
+
+## Optional Worker dependencies
+
+The separate protected Worker package uses Hono **5.0.6** and jose **6.3.1**. They are not included in the browser chart runtime. Their upstream MIT notices are retained in `worker/licenses/hono-LICENSE` and `worker/licenses/jose-LICENSE` for Worker redistribution.
 
 ## Oriz theme and Tailwind CSS
 

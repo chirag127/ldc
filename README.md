@@ -10,7 +10,59 @@ Requires Node 24+. Install the pinned frontend dependencies with `npm ci --ignor
 - `npm run build`: allowlisted static assets in `dist/`; runtime files are excluded.
 - `python web_server.py --port 4179`: authenticated local API bridge and website at `http://127.0.0.1:4179`.
 
-The frontend uses native ES modules and a locally bundled React/Recharts chart renderer. Related charts are grouped in compact responsive cards, with accessible underlying tables. Static hosting does not run Python or synchronize accounts. A static build is suitable for a root/custom-domain static host; its absolute asset paths need adjustment for a subdirectory deployment. Deployment and DNS changes require separate authorization.
+The frontend uses native ES modules and a locally bundled React/Recharts chart renderer. Related charts are grouped in compact responsive cards, with accessible underlying tables. Static hosting does not run Python or synchronize accounts. The static build supports root and subdirectory URLs with an explicit base path. Deployment and DNS changes require separate authorization.
+
+### Portable hosting matrix
+
+| Mode | Published application | Private data and authentication |
+| --- | --- | --- |
+| Offline/static HTTP preview, root or subpath | Allowlisted `dist/` assets | Authorized manual imports in browser memory; no backend or synchronization |
+| Cloudflare static assets | `deployment/wrangler-static.jsonc`, assets only | Same offline import mode; no Worker API or database binding |
+| Netlify static site | `deployment/netlify.toml`, publish `dist/` only | Same offline import mode; no functions or API proxy |
+| GitHub Pages, manually published | Root or repository-subpath `dist/` build | Same offline import mode; never publish private captures or SQL |
+| Existing Python/local or protected VPS | `web_server.py`, with the inert VPS examples below | Paired local access or the configured hosted Access boundary; private SQLite portfolio and separately authorized upstream reads |
+| Optional standalone `worker/` | Hono application with static assets and a private D1 binding | Access protects every asset and API; portfolio reads come only from D1, with no upstream login or mailbox access |
+
+These are prepared deployment choices, not claims that any site, service, database, DNS route, or Access policy is deployed. Provider free-tier eligibility, quotas, and limits are conditional and may change; they are not permanent free-hosting guarantees. No paid upgrade is authorized or required by these instructions. If limits prevent an operation, stop rather than enabling paid capacity.
+
+Build chart assets first, then select the URL base explicitly from the repository root:
+
+```sh
+npm run build:charts
+node scripts/build-static.mjs --base-path /
+# Alternatively, for a repository site at /ldc/:
+node scripts/build-static.mjs --base-path /ldc/
+```
+
+Each build writes `dist/`; publish only that directory. Base paths must start and end with `/` and contain only alphanumeric, underscore, or hyphen path segments. Use a local HTTP static server for offline preview, serving the bundle at the selected base; opening `index.html` via `file://` is not the supported ES-module preview. Imports need no account connection. Root/custom-domain hosting uses `/`; repository GitHub Pages hosting normally uses `/ldc/` (substitute the actual repository name).
+
+For separately authorized Cloudflare static publication, select `deployment/wrangler-static.jsonc`; its asset directory is relative to that config and points to `../dist`. For Netlify, select `deployment` as the package directory to discover `netlify.toml`, keep the build base at the repository root, and publish `dist/`. Prepare the chart bundle before the static-only build command in that config. Neither static config enables an API, SPA fallback, or private-data upload. Missing assets must remain missing rather than returning the application HTML.
+
+For manual GitHub Pages publication, first build for the actual root or repository subpath. Copy only the reviewed contents of `dist/` to a separately authorized Pages publication branch/directory or manual Pages artifact, then select that source in Pages settings. This is not an installed deployment workflow. Do not publish the checkout, `.runtime/`, database, identity files, reports, or SQL, and do not reuse the enclosing hub's Git history.
+
+### Optional protected Hono + D1 hosting
+
+`worker/` is a separate optional package; it does not replace the Python client, MCP adapter, or VPS mode. Prepare the root static bundle and use `worker/wrangler.jsonc` for the standalone application. The configuration deliberately lacks deployable account/database identifiers: an authorized operator must privately supply a `DB` D1 binding, protected custom-domain route, `PUBLIC_ORIGIN`, `ACCESS_ISSUER`, and `ACCESS_AUDIENCE`. Keep `workers_dev` and preview URLs disabled and `assets.run_worker_first` enabled. Access must protect every asset and API, not just portfolio endpoints; missing configuration must fail closed. Never enable an unprotected alternate origin or bypass policy.
+
+The worker serves portfolio data only from D1; it does not log into LenDenClub, read mailboxes, extract OTPs, synchronize upstream accounts, or perform financial writes. Authentication at Access does not prove upstream authentication. Database provisioning, Access policies, deployment, routes, and uploading private data each require separate authorization and verification.
+
+To prepare an authorized private migration locally, use the existing validated SQLite portfolio as input and a new absolute output path outside published assets:
+
+```sh
+python scripts/export-portfolio-d1.py --portfolio-db /private/portfolio/portfolio.sqlite --output /private/export/portfolio.sql
+```
+
+Pre-create the private output directory. The exporter needs Node for snapshot/linkage validation, retains separate captures, and writes two private files locally: `portfolio.sql` (load only) and `portfolio.sql.activate.sql` (one guarded activation statement). Both destinations must be new; existing files are never overwritten. Each file is privately published using a no-overwrite hard link after flushing it. Publication of the pair is not atomic: exit code 2 means at least the load file may exist but publication/cleanup of the pair is incomplete. Inspect storage and use new output names rather than overwriting or blindly retrying.
+
+The SQL contains private portfolio records and identities: keep both files outside Git, `dist/`, logs, and public CI artifacts. Generating them is **not authorization to upload them**. For a separately authorized import into a specifically approved private D1 database:
+
+1. Import **only** `portfolio.sql` with the approved Wrangler `d1 execute --remote --file` operation and explicit database/config selection. Do not concatenate the activation file or run both via a wildcard. Wait for completed ingestion and inspect the final success/error status; an interrupted or failed import is not success. Loading writes a fresh UUID generation using insert-only rows and leaves the active pointer unchanged. Earlier generations are retained.
+2. Before activation, privately verify that the target generation's manifest matches the validated source, that all expected payload metadata and ordinal chunks are present, and that concatenating each payload's ordered chunk bytes matches its byte length and SHA-256. Do not print records into logs. A stored hash alone is not verification of stored bytes. On any error or uncertain outcome, stop without activation; retain the previous active generation and resolve the incomplete load separately.
+3. Only after successful load and verification, import `portfolio.sql.activate.sql` separately. Its single guarded pointer update checks manifest, expected payload metadata, chunk counts, ordinal ranges, and chunk lengths. Missing/malformed chunks cannot activate even if an importer continues after an earlier SQL error. These structural guards do not recompute SHA-256; step 2 remains required. Confirm that `ldc_active` points to the intended UUID before treating migration as successful. A zero-row activation is not success. Serialize operator imports/activations and never mutate an existing generation.
+
+This is **not an atomic whole-file import** and does not assume importer stop-on-error behavior. Cloudflare's current [SQL transaction documentation](https://developers.cloudflare.com/d1/sql-api/sql-statements/#transactions) says D1 rejects SQL transaction-control statements; its [SQLite import instructions](https://developers.cloudflare.com/d1/best-practices/import-export-data/#convert-sqlite-database-files) explicitly require removing `BEGIN TRANSACTION` and `COMMIT`. Neither generated file contains those statements. The separately executed, guarded pointer change is the publication boundary; failure before it leaves the prior active generation unchanged.
+
+Exporter limits are 5 MiB per snapshot and 10 MiB per identity, with current and optional history retained separately (at most 30 MiB of payload bytes per generation). Chunks contain at most 24,000 original bytes encoded as SQL hex literals; every generated SQL statement is checked against 100,000 UTF-8 bytes. Hex encoding approximately doubles payload size on disk. Cloudflare's current [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) specify 100,000 bytes per statement, 2,000,000 bytes per string/BLOB/row, and up to 5 GiB per bulk import in the import guide. The database cap is 500 MB on Free or 10 GB on Paid; old and incomplete generations consume capacity too. Provider quotas can change; stop at applicable limits rather than enabling paid capacity. The importer protocol and real D1 acceptance still require separately authorized verification; no upload or account operation is performed by this exporter.
 
 The website consumes the canonical ORIZ distributable at `vendor/oriz-theme.css`, loaded before `src/styles.css` and included in the static build. Keep that vendored distributable intact; refresh it from the upstream ORIZ theme rather than maintaining a second token palette. Application styles use its semantic colors, fonts, and radii. Compact typography keeps body text at `1rem` with a `100%` root size, smaller heading scales, and tighter spacing rather than shrinking the user's browser font preference. Controls retain visible focus styling and touch-sized targets.
 
@@ -32,7 +84,7 @@ async with LenDenClient(credentials, store=store) as client:
 
 `python mcp_server.py --credential-path <protected-session-file>` starts the stdio adapter. Installed packages also expose `ldc-mcp`. Initialization and listing do not load tokens. Tool results are bounded financial projections, not full upstream records; omitted fields and truncation are explicit.
 
-`openapi/upstream.json` describes 19 source-inferred operations using OpenAPI 3.1. The inference evidence came from user-supplied local reference implementations that are not distributed with this repository. The owner confirmed reuse rights for those supplied references; their public provenance remains unverified and no verified public source URLs are available here. It is not an official LenDenClub specification or evidence that every operation works live. Authentication uses the upstream `Token` scheme, not Bearer. Unsupported financial writes are absent.
+`openapi/upstream.json` describes 19 source-inferred operations using OpenAPI 3.1. Two user-supplied private references provide inspiration and inference evidence only, not donor code or data for this original implementation or its published assets. They are not distributed with this repository. The owner confirmed reuse rights for those supplied references; their public provenance remains unverified and no verified public source URLs are available here. It is not an official LenDenClub specification or evidence that every operation works live. Authentication uses the upstream `Token` scheme, not Bearer. Unsupported financial writes are absent.
 
 ## Credentials and recovery
 
@@ -42,7 +94,7 @@ On POSIX, pass both `--credential-path` and `--key-path` to `mcp_server.py` or `
 
 The client generates a fresh timestamp-bearing header per request. Refresh is single-flight, bounded, and shared by adapters. A durable pending-refresh marker prevents replay after uncertain outcomes, including process restart. Do not delete that marker to force a retry. A denied or uncertain refresh requires explicit recovery; scheduled jobs never request OTPs. OTPs expire and cannot serve as permanent credentials.
 
-Observed live limitation: the official portal served HTML in place of its JavaScript/CSS assets with a CloudFront error header. A user-completed OTP was accepted, but a subsequent read returned HTTP 401. Live compatibility and complete portal navigation remain unverified. Offline test success does not remove this blocker.
+Observed live limitation: from the local environment, the official portal served HTML in place of its JavaScript/CSS assets with a CloudFront error header. The home server fetched valid portal assets, so the incorrect-asset observation is not universal. A user-completed OTP was accepted, but a subsequent read returned HTTP 401; upstream authentication remains unverified, including from the home server. Valid asset delivery does not establish a working authenticated account session. Live compatibility and complete portal navigation remain unverified. Offline test success does not remove this blocker.
 
 ## Hosted deployment preparation
 
@@ -62,7 +114,7 @@ Schema sources: Cloudflare's [origin parameters / Access settings](https://devel
 
 ### One protected portfolio database
 
-The API-backed website reads one private SQLite portfolio database on the protected Oracle VPS, outside published web assets. Configure the bridge with `--portfolio-db` and an absolute database path outside the static root. The database retains original capture payloads, matching private identities, provenance, and capture-scoped observations. Never place this database, raw records, or provenance in public Git, static assets, or CI artifacts.
+The Python API-backed website reads one private SQLite portfolio database on the protected VPS, outside published web assets. The optional standalone worker instead reads a private D1 database as described above. Configure the Python bridge with `--portfolio-db` and an absolute database path outside the static root. The database retains original capture payloads, matching private identities, provenance, and capture-scoped observations. Never place this database, raw records, or provenance in public Git, static assets, or CI artifacts.
 
 The Portfolio database control automatically loads the latest recorded balances and historical evidence into one workspace. There is no month picker. Refresh reloads the database; Reload portfolio explicitly refreshes the workspace. Both current and historical snapshot/identity pairs must validate before replacing browser data. A failed load leaves the previous workspace unchanged.
 
@@ -103,7 +155,7 @@ Snapshot and report downloads are **private account artifacts, never public arti
 
 The Overview presents descriptive insight cards for reported principal, receipts, fees, earnings, outstanding exposure, principal recovery, delinquency coverage, usable funding history, closed-loan XIRR, and eligible observed NPA labels. Cards and charts use the **current filtered loan scope** and expose missing-input limitations. Partial monetary totals use known values only; missing does not mean zero. Mixed currencies, including a mix of specified and unspecified currencies, disable monetary results rather than applying an assumed conversion. If all currencies are unspecified, the source must establish common units before interpreting amounts.
 
-Keyboard-accessible category tabs present a deliberately curated set of useful exposure, recovery, risk, historical-outcome, and coverage charts. Tabs organize questions rather than increasing the chart count. Historical charts use their own dated capture, never current balances. Every chart retains an accessible underlying table. Missing or suppressed data is identified rather than replaced with synthetic series. Loan concentration is not borrower concentration.
+Keyboard-accessible category tabs organize supported charts into exposure, repayment/reconciliation, earnings/fees, delinquency/risk, tenure/cohorts, historical evidence, and coverage. Each supported chart appears in one category; inactive categories do not render their plots. Historical charts use their own dated capture, never current balances. Every chart retains an accessible underlying table. Missing or suppressed data is identified rather than replaced with synthetic series. Loan concentration is not borrower concentration.
 
 The analysis date cuts off actual cash flows and eligible outcome observations; it does **not** reconstruct historical balances or age supplied DPD. XIRR uses actual dated signed cash flows and ACT/365, with a funding outflow on or before the first receipt for every included loan. Missing funding histories, ambiguous cash-flow signs or roots, and incompatible currencies make it unavailable. Forecasts, quoted APR, and underwriting heuristics are not actual returns; outstanding balances are not fabricated terminal cash flows. Open-loan cash-flow returns describe incomplete loan lives, not total investment performance.
 
@@ -111,7 +163,11 @@ Observed NPA comparisons require an explicit boolean NPA label, a valid observat
 
 NPA rates divide observed NPA loans by **known eligible outcomes**, not all loans in a group. NPA counts and rates are suppressed below 10 known outcomes, including overall, cohort, and demographic results; total and label-coverage counts remain visible. Unknown demographic labels form a separate group. Suppression is a display safeguard, not an anonymization or publication guarantee. These are descriptive associations, not causal evidence, borrower rankings, or lending advice: selection, follow-up duration, and label coverage can differ between groups.
 
-The analysis engine retains supported dimension/metric comparisons for offline research; the main workspace displays only the curated useful subset. There is no chart-count target. Each comparison displays at most 24 groups, combining excess groups rather than discarding their rows and retaining missing labels separately.
+The workspace exposes supported dimension/metric comparisons without a chart-count target. Each comparison displays at most 24 groups, combining excess groups rather than discarding their rows and retaining missing labels separately. Unknown-only and suppressed plots are excluded.
+
+Reference-inspired views add supplied-value distributions, exact-tenure and repayment-frequency comparisons, daily deployment, ticket ECDF, Pareto and Lorenz curves, numeric scatter plots, box plots, two-dimensional matrices, and pairwise correlations. Wide screens display four compact charts per row, reducing to three, two, or one column as space narrows. Line, scatter, heatmap, and box views retain exact underlying tables. Historical DPD and observed-outcome views stay in the dated historical category. The Coverage tab lists reference families whose required records are absent; forecasts, reconstructed repayments, and unsupported model results are not substituted.
+
+Unsupported analyses require evidence, not a chart-count target, provider quota increase, or paid upgrade. Additional analyses require additional records: scheduled-versus-actual payments need contractual schedules and dated allocated receipts; roll rates and vintage development need stable loan IDs and repeated dated observations; borrower concentration needs verified borrower linkage; XIRR needs dated investor funding, receipts, and fees. See the [OCC Installment Lending handbook](https://www.occ.gov/publications-and-resources/publications/comptrollers-handbook/files/installment-lending/pub-ch-installment-lending.pdf) for portfolio-monitoring concepts and [Microsoft's XIRR documentation](https://support.microsoft.com/en-us/excel/functions/xirr-function) for irregular cash-flow inputs. These are methodology references, not a claim of regulatory compliance.
 
 Recovery, receipts, earnings, interest, and fee ratios use ratios of sums on the same matched rows, not averages of individual loan ratios. Only finite numerators and finite strictly positive denominators qualify. Signed losses and rebates are preserved, and fees are not deducted again from supplied net amounts. These snapshot ratios are not annualized returns or forecasts. Historical comparisons do not identify a guaranteed optimal lending strategy or guarantee maximal future ROI.
 

@@ -28,8 +28,8 @@ const result = await build({
     contents: `export * as React from 'react';
 export { createElement } from 'react';
 export { createRoot } from 'react-dom/client';
-export { ResponsiveContainer, BarChart, Bar, CartesianGrid, XAxis, YAxis,
-  Legend, Tooltip, ReferenceLine } from 'recharts';`,
+export { ResponsiveContainer, BarChart, Bar, LineChart, Line, ScatterChart, Scatter,
+  ComposedChart, CartesianGrid, XAxis, YAxis, Legend, Tooltip, ReferenceLine } from 'recharts';`,
     resolveDir: root,
     sourcefile: 'recharts-runtime-entry.mjs',
     loader: 'js',
