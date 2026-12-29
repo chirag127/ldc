@@ -29,6 +29,17 @@ test('NPA financial categories disclose unequal denominators, suppression and ex
   assert.ok(chart(build(mixed), 'npa-tenure'));
 });
 
+test('individual outcome coordinates are never released as scatter points', () => {
+  for (const size of [10, 300]) {
+    const rows = Array.from({ length: size }, (_, i) => loan({ amount: 1000 + i, outcome: observed(i % 2 === 0) }));
+    const result = build(rows);
+    assert.equal(chart(result, 'amount-observed-npa'), undefined);
+    const grouped = chart(result, 'npa-ticket');
+    assert.ok(grouped);
+    assert.ok(grouped.table.rows.every(row => row[2] >= 10 || (row[1] === null && row[5] === null)));
+  }
+});
+
 test('signed values, supplied zeros and missing values retain their distinct meanings', () => {
   const rows = [loan({ fees: -10, netEarned: -40, amount: 100 }), loan({ fees: 0, netEarned: 0, amount: 0 }), loan({ fees: null, netEarned: null, amount: null }), loan({ fees: 5, netEarned: 10, amount: 100 })];
   const result = build(rows);

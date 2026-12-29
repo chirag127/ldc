@@ -113,6 +113,7 @@ export function createPortfolioLoader({ enabled, fetcher = globalThis.fetch, com
 
 // One classification per analyzer contract; no quotas or inferred replacement plots.
 const PORTFOLIO_TABS = [
+  { id: 'returns', label: 'Returns & NPA' },
   { id: 'exposure', label: 'Exposure' },
   { id: 'repayment', label: 'Repayment & reconciliation' },
   { id: 'earnings', label: 'Earnings & fees' },
@@ -121,6 +122,14 @@ const PORTFOLIO_TABS = [
   { id: 'history', label: 'Historical evidence' },
   { id: 'coverage', label: 'Coverage' },
 ];
+const RETURN_GROUPS = [
+  ['Net earned / invested', ['reference-tenure-netEarned-over-amount', 'reference-frequency-netEarned-over-amount', 'reference-amount-band-netEarned-over-amount']],
+  ['Fees / invested', ['reference-tenure-fees-over-amount', 'reference-frequency-fees-over-amount']],
+  ['Principal recovery', ['reference-tenure-principalReceived-over-amount', 'reference-frequency-principalReceived-over-amount']],
+  ['Actual cash-flow XIRR', ['reference-actual-xirr-tenure', 'reference-actual-xirr-frequency', 'reference-actual-xirr-cohort', 'reference-actual-xirr-distribution']],
+];
+const RETURN_IDS = new Set(RETURN_GROUPS.flatMap(([, ids]) => ids));
+const NPA_IDS = new Set(['reference-npa-tenure', 'reference-npa-ticket', 'reference-npa-frequency', 'reference-npa-score', 'reference-npa-apr', 'reference-npa-grade', 'cohort-outcomes', 'reference-score-tenure-npa', 'reference-amount-score-npa', 'reference-grade-tenure-npa']);
 const CHART_TABS = new Map([
   ...['status', 'open-closed', 'exposure', 'concentration'].map((id) => [id, 'exposure']),
   ['cashflows', 'repayment'],
@@ -158,11 +167,25 @@ function chartTab(chart) {
 /** Preserve analyzer objects. History is explicit and never falls back to current data. */
 export function selectPortfolioCharts(result, tabId, historyResult = null) {
   if (!PORTFOLIO_TABS.some((tab) => tab.id === tabId)) return [];
+  if (tabId === 'returns') {
+    const available = new Map(selectPortfolioCharts(result, 'earnings').filter(chart => RETURN_IDS.has(chart.id)).map(chart => [chart.id, chart]));
+    return [...RETURN_IDS].filter(id => available.has(id)).map(id => available.get(id));
+  }
   const selected = [];
   const seen = new Set();
   const source = tabId === 'history' ? historyResult : result;
   for (const chart of source?.charts || []) {
-    if (seen.has(chart.id) || chart.unavailableReason || chart.suppressed || chartTab(chart) !== tabId) continue;
+    if (seen.has(chart.id) || chart.suppressed || chartTab(chart) !== tabId) continue;
+    if (chart.unavailableReason) {
+      // Keep wholly suppressed cohort coverage as a notice/table, never a plot.
+      if (chart.id !== 'cohort-outcomes' || !chart.coverage?.some(item => item.total > 0)
+        || !chart.option?.series?.length || !chart.option.series.every(series => series.data?.every(value => value === null))) continue;
+      seen.add(chart.id);
+      selected.push(chart);
+      continue;
+    }
+    const labels = chart.option?.xAxis?.data || [];
+    const known = (index) => !labels.length || !['missing', 'unknown', ''].includes(String(labels[index] ?? '').trim().toLowerCase());
     if (chart.id?.startsWith('reference-')) {
       if ((tabId === 'history') !== (chart.scope === 'history')) continue;
       const visual = chart.visual;
@@ -170,14 +193,12 @@ export function selectPortfolioCharts(result, tabId, historyResult = null) {
         ? visual.cells.some((cell) => Number.isFinite(cell.value))
         : visual?.kind === 'box'
           ? visual.groups.some((group) => [group.min, group.q1, group.median, group.q3, group.max].every(Number.isFinite))
-          : (chart.option?.series || []).some((series) => series.data?.some((value) => Array.isArray(value) ? value.length >= 2 && value.every(Number.isFinite) : Number.isFinite(value)));
+          : (chart.option?.series || []).some((series) => series.data?.some((value, index) => known(index) && (Array.isArray(value) ? value.length >= 2 && value.every(Number.isFinite) : Number.isFinite(value))));
       if (!supported) continue;
       seen.add(chart.id);
       selected.push(chart);
       continue;
     }
-    const labels = chart.option?.xAxis?.data || [];
-    const known = (index) => !labels.length || !['missing', 'unknown', ''].includes(String(labels[index] ?? '').trim().toLowerCase());
     if (!(chart.option?.series || []).some((series) => series.data?.some((value, index) => Number.isFinite(value) && known(index)))) continue;
     seen.add(chart.id);
     selected.push(chart);
@@ -188,11 +209,10 @@ export function selectPortfolioCharts(result, tabId, historyResult = null) {
 /** A single dated evidence source; never mix historical and current outcomes. */
 export function selectOverviewNpa(result, historyResult = null) {
   const source = historyResult ?? result;
-  const wanted = new Set(['reference-npa-tenure', 'reference-npa-ticket', 'reference-npa-frequency', 'reference-npa-score', 'reference-npa-apr', 'reference-npa-grade', 'cohort-outcomes', 'reference-score-tenure-npa', 'reference-amount-score-npa', 'reference-grade-tenure-npa']);
-  const charts = selectPortfolioCharts(null, 'history', source).filter(chart => wanted.has(chart.id));
-  const order = [...wanted];
+  const charts = selectPortfolioCharts(null, 'history', source).filter(chart => NPA_IDS.has(chart.id));
+  const order = [...NPA_IDS];
   charts.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-  const unavailable = (source?.referenceRequirements || []).filter(item => item.id.startsWith('reference-npa-'));
+  const unavailable = (source?.referenceRequirements || []).filter(item => NPA_IDS.has(item.id));
   return { charts, unavailable, historical: historyResult != null };
 }
 
@@ -380,9 +400,35 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
     }
     return node;
   }
+  function evidenceRequirements(items, caption) {
+    const details = el('details');
+    details.append(el('summary', '', `Unavailable comparisons (${items.length})`));
+    details.append(table(['Comparison', 'Required fields', 'Reason'], items.map(item => [item.family, item.fields.join(', '), item.reason]), caption));
+    return details;
+  }
+  function returnsOverview() {
+    const section = panel('Current-capture returns context', 'Net-earned and recovery ratios are not annualized returns. Open loan lives are incomplete; supplied net earnings are not reduced by fees again. These comparisons do not identify optimal future lending.');
+    const charts = selectPortfolioCharts(state.result, 'returns');
+    for (const [heading, ids] of RETURN_GROUPS) {
+      const members = charts.filter(chart => ids.includes(chart.id));
+      const group = el('section', 'portfolio-chart-section');
+      group.append(el('h3', 'portfolio-group-heading', heading));
+      if (members.length) {
+        const grid = el('div', 'chart-grid');
+        for (const chart of members) grid.append(chartPanel(chart));
+        group.append(grid);
+      } else group.append(el('p', 'muted', heading === 'Actual cash-flow XIRR'
+        ? 'Unavailable without usable actual dated funding and receipts and an unambiguous XIRR; no forecasts or terminal balances are substituted.'
+        : 'No supported matched observations. Missing inputs are not zero.'));
+      section.append(group);
+    }
+    const unavailable = (state.result.referenceRequirements || []).filter(item => RETURN_IDS.has(item.id));
+    if (unavailable.length) section.append(evidenceRequirements(unavailable, 'Current capture — return comparison requirements'));
+    return section;
+  }
   function categoryTabs() {
     const node = el('section', 'portfolio-analysis');
-    if (!PORTFOLIO_TABS.some((tab) => tab.id === state.portfolioTab)) state.portfolioTab = 'exposure';
+    if (!PORTFOLIO_TABS.some((tab) => tab.id === state.portfolioTab)) state.portfolioTab = 'returns';
     const tabs = el('div', 'portfolio-tabs');
     tabs.setAttribute('role', 'tablist');
     tabs.setAttribute('aria-label', 'Portfolio analysis categories');
@@ -420,6 +466,10 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
       const historical = tab.id === 'history';
       const result = historical ? state.history?.result : state.result;
       content.append(el('p', 'muted', historical ? historyScope() : `Current capture: ${state.snapshot.capturedAt || 'Not supplied'} · ${scopeNote()}`));
+      if (tab.id === 'returns') {
+        content.append(returnsOverview(), npaOverview());
+        continue;
+      }
       const needed = recordsNeeded(tab.id);
       if (needed) content.append(needed);
       if (historical) {
@@ -435,7 +485,7 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
         content.append(insightCards(['interest-received', 'fees']));
         content.append(notice(Number.isFinite(result.summary.xirrPercent) ? 'Actual cash-flow XIRR uses supplied dated funding and receipts only, not forecasts or outstanding terminal values.' : 'Realized returns are unavailable without usable actual dated cash flows and an unambiguous XIRR. Receipt totals and recovery ratios are not annualized returns.', true));
       } else if (tab.id === 'risk') content.append(notice('Supplied APR, credit and risk attributes are current-capture descriptions, not realized returns or outcomes. Dated DPD and observed outcomes are shown only in Historical evidence; they are not current delinquency or inferred transitions.', true));
-      const charts = selectPortfolioCharts(state.result, tab.id, state.history?.result);
+      const charts = selectPortfolioCharts(state.result, tab.id, state.history?.result).filter(chart => !historical || !NPA_IDS.has(chart.id));
       if (charts.length) content.append(chartGroups(charts));
       else content.append(notice('No supported charts are available for this category from the supplied fields. Missing observations are not inferred.', true));
       if (historical) {
@@ -461,14 +511,13 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
     const snapshot = selection.historical ? state.history.snapshot : state.snapshot;
     const source = selection.historical ? state.history.result : state.result;
     const section = panel('Which financial categories have more observed NPA?', `${selection.historical ? 'Historical' : 'Current filtered'} capture: ${snapshot.capturedAt || 'Not supplied'} · ${integer.format(source.summary.count)} loans in this evidence scope. ${selection.historical ? 'Current filters do not apply to this separate historical capture.' : `Analysis as of ${state.filters.asOf}.`}`);
-    section.classList.add('portfolio-tabpanel');
-    section.append(notice('Compare rates alongside their known-outcome denominators, missing labels and sample sizes in each accessible table. A larger NPA count can simply mean a larger group. These are dated observations, not predicted default probabilities or recommendations to lend or avoid a category. Differences in follow-up and selection matter; captures are never combined.', true));
+    section.append(el('p', 'muted', 'NPA rate = observed NPA / known eligible labels in each group; missing labels are excluded, not counted as non-NPA. Rates below 10 known outcomes are suppressed. Compare denominators and follow-up, not counts alone. Dated associations are not predictions or lending recommendations; captures are never joined.'));
     if (selection.charts.length) {
       const grid = el('div', 'chart-grid');
       for (const chart of selection.charts) grid.append(chartPanel(chart));
       section.append(grid);
     } else section.append(notice('No financial category has enough eligible observed NPA labels to plot a rate. At least 10 known outcomes in a supplied category are required. Missing outcomes, DPD and outstanding balances are not converted into NPA labels.', true));
-    if (selection.unavailable.length) section.append(el('p', 'rule-note', `Unavailable comparisons: ${selection.unavailable.map(item => item.family.replace('Observed NPA rate by ', '')).join('; ')}. Required category values, comparable currency units or sufficient eligible outcomes are missing. No substitute series is generated.`));
+    if (selection.unavailable.length) section.append(evidenceRequirements(selection.unavailable, `${selection.historical ? 'Historical' : 'Current'} capture ${snapshot.capturedAt || 'Not supplied'} — NPA comparison requirements`));
     return section;
   }
   function overviewView() {
@@ -483,7 +532,7 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
     node.append(notice('Research only. No returns guarantee. Amounts use source units; do not mix currencies. Current balances and historical outcome evidence remain separate.', true));
     if (!state.snapshot.complete || state.result.coverage.some((c) => c.present < c.total)) node.append(notice('Coverage warning: this snapshot is incomplete or has missing fields. Displayed totals can be partial. Check the Coverage tab before drawing conclusions.'));
     if (!state.rows.length) node.append(notice('No loans match this scope. Reset filters or import a snapshot with loans.', true));
-    node.append(npaOverview(), categoryTabs());
+    node.append(categoryTabs());
     return node;
   }
   function loansView() {

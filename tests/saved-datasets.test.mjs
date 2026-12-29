@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPortfolioLoader, parsePortfolioManifest, readSavedResponse, selectPortfolioCharts, selectOverviewNpa } from '../src/ui/portfolio.mjs';
+import { createPortfolioLoader, createPortfolioViews, parsePortfolioManifest, readSavedResponse, selectPortfolioCharts, selectOverviewNpa } from '../src/ui/portfolio.mjs';
 import { parseImport, canonicalSnapshotContent } from '../src/imports.mjs';
 import { analyze } from '../src/analysis.mjs';
 import { createPrivateLedgerSession } from '../src/ui/private-ledger.mjs';
@@ -249,6 +249,97 @@ test('Overview NPA uses one explicit source and never fills historical gaps from
 
 const portfolioTabs = ['exposure', 'repayment', 'earnings', 'risk', 'tenure', 'history', 'coverage'];
 const chartFixture = (id, values = [1], labels = ['Known']) => ({ id, title: id, category: 'deliberately-unrelated', option: { xAxis: { data: labels }, series: [{ data: values }] } });
+
+test('Returns selection curates current ratios and actual XIRR once, preserving missing values and order', () => {
+  const ids = [
+    'reference-tenure-netEarned-over-amount', 'reference-frequency-netEarned-over-amount', 'reference-amount-band-netEarned-over-amount',
+    'reference-tenure-fees-over-amount', 'reference-frequency-fees-over-amount',
+    'reference-tenure-principalReceived-over-amount', 'reference-frequency-principalReceived-over-amount',
+    'reference-actual-xirr-tenure', 'reference-actual-xirr-frequency', 'reference-actual-xirr-cohort', 'reference-actual-xirr-distribution',
+  ];
+  const charts = ids.map(id => ({ ...chartFixture(id, [0, null], ['Known', 'Other']), tab: 'earnings', scope: 'current' }));
+  const historical = { charts: charts.map(chart => ({ ...chart, option: { series: [{ data: [999] }] } })) };
+  const result = { charts: [...charts].reverse().concat(charts[0], { ...chartFixture('reference-unselected'), tab: 'earnings', scope: 'current' }) };
+  assert.deepEqual(selectPortfolioCharts(result, 'returns', historical), charts);
+  assert.deepEqual(selectPortfolioCharts({ charts: [] }, 'returns', historical), []);
+  assert.deepEqual(selectPortfolioCharts({ charts: charts.map(chart => ({ ...chart, scope: 'history' })) }, 'returns', historical), []);
+  const id = ids[0];
+  const invalid = [
+    { ...chartFixture(id, [null, NaN, Infinity]), tab: 'earnings', scope: 'current' },
+    { ...chartFixture(id, [1], [' Missing ']), tab: 'earnings', scope: 'current' },
+    { ...chartFixture(id, [null, 1], ['Known', 'Unknown']), tab: 'earnings', scope: 'current' },
+    { ...charts[0], unavailableReason: 'Insufficient fields' }, { ...charts[0], suppressed: true },
+  ];
+  assert.deepEqual(selectPortfolioCharts({ charts: invalid }, 'returns'), []);
+  assert.deepEqual(selectPortfolioCharts({ charts: [...invalid, charts[0], charts[0]] }, 'returns'), [charts[0]]);
+});
+
+test('Returns selection consumes real reference-builder contracts without synthesizing unavailable XIRR', () => {
+  const input = fixture().input;
+  input.loans = [{ ...input.loans[0], amount: 100, netEarned: 0, fees: 2, principalReceived: 50, tenureMonths: 12, attributes: { repaymentFrequency: 'Monthly' } }];
+  const result = analyze(parseImport(JSON.stringify(input)).rows, { asOf: '2026-11-30' });
+  const selected = selectPortfolioCharts(result, 'returns');
+  assert.deepEqual(selected.map(chart => chart.id), [
+    'reference-tenure-netEarned-over-amount', 'reference-frequency-netEarned-over-amount', 'reference-amount-band-netEarned-over-amount',
+    'reference-tenure-fees-over-amount', 'reference-frequency-fees-over-amount',
+    'reference-tenure-principalReceived-over-amount', 'reference-frequency-principalReceived-over-amount',
+  ]);
+  assert.ok(selected.every(chart => result.charts.includes(chart)));
+  input.loans[0].cashflows = [{ date: '2025-01-01', amount: -100 }, { date: '2026-01-01', amount: 110 }];
+  const funded = analyze(parseImport(JSON.stringify(input)).rows, { asOf: '2026-11-30' });
+  assert.ok(selectPortfolioCharts(funded, 'returns').some(chart => chart.id === 'reference-actual-xirr-tenure'));
+});
+
+test('NPA keeps wholly suppressed cohort coverage table-only and discloses only its chosen source requirements', () => {
+  const cohort = { ...chartFixture('cohort-outcomes', [null], ['2026-01']), unavailableReason: 'Below 10 known outcomes', coverageLabel: 'Known outcomes', coverage: [{ group: '2026-01', present: 4, total: 6 }] };
+  const currentRequirement = { id: 'reference-npa-tenure', family: 'Current only', fields: ['tenureMonths'], reason: 'Current missing' };
+  const historicalRequirement = { id: 'reference-score-tenure-npa', family: 'Historical only', fields: ['creditScore', 'tenureMonths'], reason: 'Historical missing' };
+  const current = { charts: [], referenceRequirements: [currentRequirement] };
+  const history = { charts: [cohort, cohort], referenceRequirements: [historicalRequirement] };
+  assert.deepEqual(selectOverviewNpa(current, history).charts, [cohort]);
+  assert.deepEqual(selectOverviewNpa(current, history).unavailable, [historicalRequirement]);
+  assert.deepEqual(selectOverviewNpa(current).unavailable, [currentRequirement]);
+  assert.deepEqual(selectOverviewNpa(current, { charts: [{ ...cohort, option: { series: [{ data: [42] }] } }] }).charts, []);
+});
+
+test('Returns & NPA is the default first tab and mounts curated NPA only while active', (t) => {
+  class TestNode {
+    constructor(tag) { this.tag = tag; this.children = []; this.attributes = {}; this.listeners = {}; this.dataset = {}; }
+    append(...children) { this.children.push(...children); }
+    prepend(...children) { this.children.unshift(...children); }
+    setAttribute(key, value) { this.attributes[key] = value; }
+    addEventListener(key, value) { this.listeners[key] = value; }
+  }
+  const originalDocument = globalThis.document;
+  globalThis.document = { createElement: tag => new TestNode(tag), createTextNode: text => ({ textContent: text }), getElementById: () => null };
+  t.after(() => { if (originalDocument === undefined) delete globalThis.document; else globalThis.document = originalDocument; });
+  const descendants = node => [node, ...(node.children || []).flatMap(descendants)];
+  const current = fixture('11'), history = fixture();
+  const earnings = { ...chartFixture('reference-tenure-netEarned-over-amount'), tab: 'earnings', scope: 'current' };
+  const npa = { ...chartFixture('reference-npa-tenure'), tab: 'history', scope: 'history' };
+  const state = { snapshot: current.snapshot, rows: current.snapshot.rows, filters: { asOf: '2026-11-30' },
+    result: { summary: { count: 1, openCount: 1, closedCount: 0 }, coverage: [], charts: [earnings], insights: [] },
+    history: { snapshot: history.snapshot, result: { summary: { count: 1 }, charts: [npa], insights: [] } } };
+  const rendered = [];
+  const views = createPortfolioViews({ state, render() {}, openImport() {}, downloadTemplate() {}, chartPanel(chart) { rendered.push(chart); return new TestNode('figure'); } });
+  const tree = views.overviewView();
+  const tabs = descendants(tree).filter(node => node.attributes?.role === 'tab');
+  assert.deepEqual(tabs.map(node => node.id), ['returns', ...portfolioTabs].map(id => `portfolio-tab-${id}`));
+  assert.equal(tabs[0].textContent, 'Returns & NPA');
+  assert.equal(tabs[0].attributes['aria-selected'], 'true');
+  assert.deepEqual(rendered, [earnings, npa]);
+  const text = descendants(tree).map(node => node.textContent || '').join(' ');
+  assert.ok(text.includes(`Current capture: ${current.snapshot.capturedAt}`));
+  assert.ok(text.includes(`Historical capture: ${history.snapshot.capturedAt}`));
+  for (const tab of ['exposure', 'history']) {
+    state.portfolioTab = tab;
+    rendered.length = 0;
+    const other = views.overviewView();
+    assert.equal(descendants(other).some(node => node.textContent === 'Which financial categories have more observed NPA?'), false);
+    assert.equal(rendered.includes(npa), false);
+    assert.equal(rendered.includes(earnings), false);
+  }
+});
 
 test('selection excludes unknown-only, unavailable, suppressed and nonfinite plots without dropping valid zeroes', () => {
   const exposure = chartFixture('exposure', [0]);

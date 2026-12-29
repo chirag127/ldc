@@ -260,8 +260,8 @@ export function buildReferenceCharts(rows, context = {}) {
     evidence.map(row => row[0]), [{ name: 'Observed NPA (%)', data: evidence.map(row => row[5]) }],
     { headers: ['Financial category', 'Observed NPA loans', 'Known outcomes', 'Missing / excluded outcomes', 'Total loans', 'Observed NPA (%)'], rows: evidence });
   }
-  function scatter(id, title, xKey, yKey, tab, monetary, scope = 'current', outcome = false) {
-    const points = rows.map(row => [field(row, xKey), outcome ? outcomes.get(row) === null ? null : Number(outcomes.get(row)) : field(row, yKey)]).filter(([x, y]) => finite(x) && finite(y) && (yKey !== 'daysPastDue' || y >= 0));
+  function scatter(id, title, xKey, yKey, tab, monetary, scope = 'current') {
+    const points = rows.map(row => [field(row, xKey), field(row, yKey)]).filter(([x, y]) => finite(x) && finite(y) && (yKey !== 'daysPastDue' || y >= 0));
     const known = points.length;
     let aggregates;
     if (points.length <= POINT_LIMIT) {
@@ -281,7 +281,7 @@ export function buildReferenceCharts(rows, context = {}) {
       }
       aggregates = [...map].sort(([a], [b]) => a - b).map(([, a]) => [...a.slice(0, 5), safe(a[5] / a[4] * sx), safe(a[6] / a[4] * sy)]);
     }
-    add({ id, title, tab, scope, monetary, fields: [xKey === 'creditScore' ? 'attributes.creditScore' : xKey, outcome ? 'outcome' : yKey === 'creditScore' ? 'attributes.creditScore' : yKey], supported: known > 0 && (!outcome || known >= 10), description: `${known} of ${rows.length} rows have matched inputs. Up to 256 exact points, otherwise deterministic 16 × 16 density bins represented by their means; table retains exact observed ranges and counts. ${outcome ? OUTCOME : SNAPSHOT}`, option: { xAxis: { type: 'value', name: LABEL[xKey] }, yAxis: { type: 'value', name: outcome ? 'Observed NPA (0/1)' : LABEL[yKey] }, series: [{ type: 'scatter', name: 'Matched observations', data: aggregates.map(a => [a[5], a[6], a[4]]) }] }, table: { headers: ['X minimum', 'X maximum', 'Y minimum', 'Y maximum', 'Matched loans', 'X mean', 'Y mean'], rows: aggregates } });
+    add({ id, title, tab, scope, monetary, fields: [xKey === 'creditScore' ? 'attributes.creditScore' : xKey, yKey === 'creditScore' ? 'attributes.creditScore' : yKey], supported: known > 0, description: `${known} of ${rows.length} rows have matched inputs. Up to 256 exact points, otherwise deterministic 16 × 16 density bins represented by their means; table retains exact observed ranges and counts. ${SNAPSHOT}`, option: { xAxis: { type: 'value', name: LABEL[xKey] }, yAxis: { type: 'value', name: LABEL[yKey] }, series: [{ type: 'scatter', name: 'Matched observations', data: aggregates.map(a => [a[5], a[6], a[4]]) }] }, table: { headers: ['X minimum', 'X maximum', 'Y minimum', 'Y maximum', 'Matched loans', 'X mean', 'Y mean'], rows: aggregates } });
   }
   scatter('amount-apr', 'Invested amount versus APR', 'amount', 'apr', 'risk', true);
   scatter('tenure-apr', 'Tenure versus APR', 'tenureMonths', 'apr', 'tenure', false);
@@ -289,7 +289,6 @@ export function buildReferenceCharts(rows, context = {}) {
   scatter('fees-interest', 'Fees versus interest received', 'fees', 'interestReceived', 'earnings', true);
   scatter('amount-earnings', 'Invested amount versus supplied earnings', 'amount', 'netEarned', 'earnings', true);
   scatter('score-dpd', 'Historical supplied score versus DPD', 'creditScore', 'daysPastDue', 'history', false, 'history');
-  scatter('amount-observed-npa', 'Historical invested amount versus observed NPA', 'amount', 'outcome', 'history', true, 'history', true);
   function box(id, title, fn, key, tab, monetary, dimensionField) {
     const grouped = groups(rows, fn), all = grouped.map(([label, members]) => {
       const values = members.map(row => field(row, key)).filter(finite).sort((a, b) => a - b);

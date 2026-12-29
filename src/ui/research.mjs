@@ -111,7 +111,7 @@ export function createResearchViews({ state, render, emptyState, statusMessage, 
       input.type = 'number'; input.name = key; input.id = `policy-${key}`; input.min = String(min); input.max = String(max); input.step = String(step); input.required = true; input.value = String(state.policy[key]);
       label.append(input); form.append(label);
     }
-    const submit = el('button', 'button primary', 'Evaluate rules'); submit.type = 'submit'; submit.disabled = !state.snapshot;
+    const submit = el('button', 'button primary', 'Evaluate rules'); submit.id = 'policy-evaluate'; submit.type = 'submit'; submit.disabled = !state.snapshot;
     form.append(submit);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -134,36 +134,58 @@ export function createResearchViews({ state, render, emptyState, statusMessage, 
     node.append(results);
     return node;
   }
+  function updateAutomationView(root) {
+    root.querySelector('#auto-run').disabled = !state.snapshot;
+    root.querySelector('#auto-download').disabled = !state.latestReport;
+    const checkbox = root.querySelector('#auto-enable');
+    checkbox.checked = state.timer !== null;
+    checkbox.disabled = !state.snapshot;
+    root.querySelector('#auto-state').textContent = state.timer !== null
+      ? `Enabled · every ${state.interval / 60} minute(s). Hidden tabs skip runs; browser scheduling may delay execution. Reports stay in memory until explicitly downloaded.`
+      : 'Automatic re-analysis is off. Enable it explicitly for this page session.';
+    const results = root.querySelector('#auto-log-results');
+    if (!state.runs.length) {
+      results.replaceChildren(el('p', 'muted', 'No runs yet. Import a snapshot and choose “Run analysis now”.'));
+    } else {
+      const history = table(['Completed', 'Trigger', 'Loans in scope'], state.runs.map(run => [new Date(run.timestamp).toLocaleString(), run.trigger, run.count]), 'Local re-analysis history');
+      const existing = results.querySelector('.table-wrap');
+      // Keep the focusable scroll region in place even while its rows change.
+      if (existing) existing.replaceChildren(history.firstElementChild);
+      else results.replaceChildren(history);
+    }
+  }
   function automationView() {
     const node = el('div');
     const p = panel('A repeatable local review', 'Re-analyze the current imported snapshot and active filters. Every run generates a new summary report in memory.');
     p.append(notice('This is not a live connector. It cannot discover new loans, sign in, sync accounts, read email or OTPs, lend money, or make payments. No scheduled task survives closing this page.', true));
     const controls = el('div', 'toolbar');
-    const run = button('Run analysis now', () => runLocal(), 'button primary'); run.disabled = !state.snapshot;
-    const exportReport = button('Download latest report', () => download('ldc-local-report.json', state.latestReport)); exportReport.disabled = !state.latestReport;
+    const run = button('Run analysis now', () => runLocal(), 'button primary'); run.id = 'auto-run'; run.disabled = !state.snapshot;
+    const exportReport = button('Download latest report', () => download('ldc-local-report.json', state.latestReport)); exportReport.id = 'auto-download'; exportReport.disabled = !state.latestReport;
     controls.append(run, exportReport);
     p.append(controls);
     const label = el('label', 'check-label');
     const checkbox = el('input'); checkbox.type = 'checkbox'; checkbox.id = 'auto-enable'; checkbox.checked = state.timer !== null; checkbox.disabled = !state.snapshot;
     label.append(checkbox, document.createTextNode('Opt in to re-analysis while this page is open and visible'));
-    checkbox.addEventListener('change', () => { if (checkbox.checked) startAutomation(); else stopAutomation(); render(); });
+    checkbox.addEventListener('change', () => { if (checkbox.checked) startAutomation(); else stopAutomation(); updateAutomationView(node); });
     p.append(label);
     const intervalLabel = el('label', '', 'Repeat interval');
     const select = el('select'); select.id = 'auto-interval';
     [[60, 'Every minute'], [300, 'Every 5 minutes'], [900, 'Every 15 minutes']].forEach(([value, text]) => { const option = el('option', '', text); option.value = String(value); select.append(option); });
     select.value = String(state.interval);
-    select.addEventListener('change', () => { state.interval = Number(select.value); if (state.timer !== null) startAutomation(); render(); });
+    select.addEventListener('change', () => { state.interval = Number(select.value); if (state.timer !== null) startAutomation(); updateAutomationView(node); });
     intervalLabel.append(select);
     p.append(append(el('div', 'toolbar'), intervalLabel));
-    p.append(el('div', 'automation-state', state.timer !== null ? `Enabled · every ${state.interval / 60} minute(s). Hidden tabs skip runs; browser scheduling may delay execution. Reports stay in memory until explicitly downloaded.` : 'Automatic re-analysis is off. Enable it explicitly for this page session.'));
+    const automationState = el('div', 'automation-state'); automationState.id = 'auto-state';
+    p.append(automationState);
     node.append(p);
     const log = panel('Recent local runs', 'Most recent 20 runs in this session. Importing or clearing a snapshot resets this history.');
-    if (!state.runs.length) log.append(el('p', 'muted', 'No runs yet. Import a snapshot and choose “Run analysis now”.'));
-    else log.append(table(['Completed', 'Trigger', 'Loans in scope'], state.runs.map((run) => [new Date(run.timestamp).toLocaleString(), run.trigger, run.count]), 'Local re-analysis history'));
+    const results = el('div'); results.id = 'auto-log-results';
+    log.append(results);
     node.append(log);
     if (!state.snapshot) node.append(emptyState());
+    updateAutomationView(node);
     return node;
   }
 
-  return { policyView, automationView };
+  return { policyView, automationView, updateAutomationView };
 }

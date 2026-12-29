@@ -34,6 +34,39 @@ let importGeneration = 0;
 let connection = null;
 let portfolioDatabase = null;
 let portfolioLoading = false;
+let renderedRoute = null;
+
+function captureViewFocus() {
+  const active = document.activeElement;
+  if (!$('view').contains(active)) return null;
+  return {
+    id: active.id,
+    key: active.dataset.focusKey,
+    pagination: active.closest('.pagination')?.dataset.focusKey,
+    selection: typeof active.selectionStart === 'number'
+      ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null,
+  };
+}
+function restoreViewFocus(saved) {
+  if (!saved) return;
+  const view = $('view');
+  const keyed = key => key ? [...view.querySelectorAll('[data-focus-key]')].find(node => node.dataset.focusKey === key) : null;
+  let target = saved.id ? $(saved.id) : keyed(saved.key);
+  if (!target || !view.contains(target) || target.disabled) {
+    const pager = keyed(saved.pagination);
+    target = pager?.querySelector('button:not(:disabled)') ?? pager ?? $('main');
+  }
+  target.focus({ preventScroll: true });
+  if (saved.selection && target.id === saved.id && typeof target.setSelectionRange === 'function') {
+    target.setSelectionRange(...saved.selection);
+  }
+}
+
+document.querySelector('.skip-link').addEventListener('click', (event) => {
+  event.preventDefault();
+  $('main').focus({ preventScroll: true });
+  $('main').scrollIntoView({ block: 'start' });
+});
 
 function setSidebarOpen(open) {
   const sidebar = $('workspace-sidebar');
@@ -159,12 +192,12 @@ function runLocal(trigger = 'manual') {
   if (!state.snapshot) return;
   try {
     createReport(trigger);
-    if (route() === 'automation') render();
+    if (route() === 'automation') researchViews.updateAutomationView($('view'));
     statusMessage(`Local analysis completed at ${new Date().toLocaleTimeString()} for ${state.rows.length} filtered loans. Report ready in memory; nothing was fetched or sent.`);
   } catch {
     stopAutomation();
     statusMessage('Local analysis could not complete. Automatic runs have been stopped; adjust your scope or import a new snapshot.', true);
-    if (route() === 'automation') render();
+    if (route() === 'automation') researchViews.updateAutomationView($('view'));
   }
 }
 function stopAutomation() {
@@ -180,12 +213,13 @@ function startAutomation() {
 }
 function route() { const hash = location.hash.slice(1); return Object.hasOwn(routes, hash) ? hash : 'overview'; }
 function render() {
+  const current = route();
+  const focused = current === renderedRoute ? captureViewFocus() : null;
   // A replaced ledger control must never finish an earlier asynchronous file read.
   portfolioViews.cancelPrivateLedgerImport();
   connection?.destroy();
   connection = null;
   charts.dispose();
-  const current = route();
   $('page-title').textContent = routes[current][0];
   $('breadcrumb-title').textContent = routes[current][0];
   $('page-description').textContent = routes[current][1];
@@ -204,6 +238,8 @@ function render() {
     connection = mountConnection($('view'));
   }
   charts.flush();
+  renderedRoute = current;
+  restoreViewFocus(focused);
 }
 
 function invalidatePendingImport() {

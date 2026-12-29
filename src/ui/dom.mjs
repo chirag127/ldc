@@ -70,13 +70,20 @@ export function pill(text, kind = '') { return el('span', `pill ${kind}`, text);
 export function metric(label, value, note) {
   return append(el('section', 'metric'), el('span', 'metric-label', label), el('div', 'metric-value', value), el('span', 'metric-note', note));
 }
+const paginationScopes = new WeakMap();
+let nextPaginationScope = 0;
 export function pagination(state, count, pageKey, rerender) {
   const pages = Math.max(1, Math.ceil(count / 25));
   state[pageKey] = Math.min(state[pageKey], pages);
   const bar = el('div', 'pagination');
+  if (!paginationScopes.has(state)) paginationScopes.set(state, ++nextPaginationScope);
+  bar.dataset.focusKey = `pagination-${paginationScopes.get(state)}-${pageKey}`;
+  bar.tabIndex = -1;
   bar.append(el('span', 'count', `${integer.format(count)} records · 25 per page`));
   const prev = button('Previous', () => { state[pageKey]--; rerender(); });
   const next = button('Next', () => { state[pageKey]++; rerender(); });
+  prev.dataset.focusKey = `${bar.dataset.focusKey}-previous`;
+  next.dataset.focusKey = `${bar.dataset.focusKey}-next`;
   prev.disabled = state[pageKey] <= 1;
   next.disabled = state[pageKey] >= pages;
   bar.append(prev, el('span', '', `Page ${state[pageKey]} of ${pages}`), next);
