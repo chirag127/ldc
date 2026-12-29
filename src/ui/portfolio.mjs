@@ -1,6 +1,101 @@
 import { compareDimension } from '../analysis.mjs';
-import { createPrivateLedger } from './private-ledger.mjs';
+import { createPrivateLedger, parsePrivateCrosswalk, MAX_PRIVATE_IDENTITY_BYTES } from './private-ledger.mjs';
+import { parseImport } from '../imports.mjs';
 import { el, append, button, fmt, textValue, integer, table, panel, notice, pill, metric, pagination } from './dom.mjs';
+
+const SAVED_IDS = new Set(['november', 'october']);
+
+/** Read private responses incrementally; neither headers nor character counts establish a byte bound. */
+export async function readSavedResponse(response, maxBytes) {
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) throw new Error('Saved data access denied. Sign in through Access, or pair the local browser in Integration guide, then retry.');
+    throw new Error('Saved data is unavailable on the protected backend.');
+  }
+  if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) throw new Error('Saved data did not return JSON. Sign in through Access and retry.');
+  if (Number(response.headers.get('content-length')) > maxBytes) {
+    await response.body?.cancel();
+    throw new Error('Saved response exceeds its size limit.');
+  }
+  if (!response.body) throw new Error('Saved response is empty.');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let bytes = 0;
+  let text = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxBytes) throw new Error('Saved response exceeds its size limit.');
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    return text;
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  } finally { reader.releaseLock(); }
+}
+
+export function parseSavedCatalogue(text) {
+  let value;
+  try { value = JSON.parse(text); } catch { throw new Error('Saved dataset catalogue is invalid.'); }
+  if (!value || !Array.isArray(value.datasets) || value.datasets.length > 2
+    || value.datasets.some((entry) => !entry || !SAVED_IDS.has(entry.id) || typeof entry.label !== 'string' || !entry.label.trim() || entry.label.length > 80)
+    || new Set(value.datasets.map((entry) => entry.id)).size !== value.datasets.length
+    || (value.default !== null && !value.datasets.some((entry) => entry.id === value.default))
+    || (value.default === null && value.datasets.length)) throw new Error('Saved dataset catalogue is invalid.');
+  return { datasets: value.datasets.map(({ id, label }) => ({ id, label })), default: value.default };
+}
+
+/** All-or-nothing preparation; cancellation also works with transports that ignore abort. */
+export function createSavedDatasetLoader({ enabled, fetcher = globalThis.fetch, commit }) {
+  let generation = 0;
+  let controller = null;
+  const cancel = () => { generation++; controller?.abort(); controller = null; };
+  const request = async (path, maxBytes, signal) => readSavedResponse(await fetcher(path, {
+    signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json' },
+  }), maxBytes);
+  const begin = () => { cancel(); controller = new AbortController(); return { token: generation, signal: controller.signal }; };
+  return {
+    cancel,
+    async catalogue() {
+      if (!enabled) return null;
+      const { token, signal } = begin();
+      try {
+        const text = await request('/api/datasets', 16 * 1024, signal);
+        if (token !== generation) return null;
+        return parseSavedCatalogue(text);
+      } catch (error) { if (token !== generation) return null; throw error; }
+    },
+    async load(id) {
+      if (!enabled) return false;
+      const { token, signal } = begin();
+      try {
+        if (!SAVED_IDS.has(id)) throw new Error('Choose an available saved dataset.');
+        const snapshotText = await request(`/api/datasets/${id}/snapshot`, 5 * 1024 * 1024, signal);
+        if (token !== generation) return false;
+        let snapshot;
+        try {
+          snapshot = parseImport(snapshotText);
+          if (!snapshot.capturedAt || snapshot.reconciliation) throw new Error();
+        } catch { throw new Error('Saved snapshot is invalid or lacks a single capture date. Current data is unchanged.'); }
+        let identityText;
+        try {
+          identityText = await request(`/api/datasets/${id}/identity`, MAX_PRIVATE_IDENTITY_BYTES, signal);
+          if (token !== generation) return false;
+          parsePrivateCrosswalk(identityText, snapshot);
+        } catch (error) {
+          if (token !== generation) return false;
+          throw new Error(`Private identity could not be loaded or matched. Current data is unchanged. ${error.message?.startsWith('Saved data access denied.') ? error.message : ''}`.trim());
+        }
+        if (token !== generation) return false;
+        commit(snapshot, identityText, id);
+        return true;
+      } catch (error) { if (token !== generation) return false; throw error; }
+    },
+  };
+}
 
 export function createPortfolioViews({ state, render, openImport, downloadTemplate, chartPanel }) {
   const privateLedger = createPrivateLedger({ state, render });
@@ -267,5 +362,5 @@ export function createPortfolioViews({ state, render, openImport, downloadTempla
     return node;
   }
 
-  return { emptyState, overviewView, loansView, exploreView, clearPrivateLedger: privateLedger.clear, cancelPrivateLedgerImport: privateLedger.cancel };
+  return { emptyState, overviewView, loansView, exploreView, clearPrivateLedger: privateLedger.clear, cancelPrivateLedgerImport: privateLedger.cancel, replacePrivateLedger: privateLedger.replace };
 }

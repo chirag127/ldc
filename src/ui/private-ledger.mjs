@@ -137,6 +137,14 @@ export function createPrivateLedger({ state, render }) {
     session.cancel();
     viewGeneration++;
   }
+  function replace(inputText) {
+    cancel();
+    const count = session.replace(inputText);
+    Object.assign(filters, { search: '', npa: false, dpd: false, outstanding: false, page: 1 });
+    message = `Matched ${count} private rows locally. No identities were added to analytics or exports.`;
+    error = false;
+    return count;
+  }
   function view() {
     cancel();
     const p = panel('Private identifiable repayment ledger', 'Optional local identity crosswalk. Names and source loan IDs remain in memory only and are excluded from snapshot, report and chart exports.');
@@ -208,5 +216,5 @@ export function createPrivateLedger({ state, render }) {
     p.append(table(['Normalized ID', 'Source borrower name', 'Source loan ID', 'Identity qualification', 'Evidence captured at', 'Source row', 'Source list', 'Source status (historical)', 'Source DPD (historical)', 'Source outstanding', 'Source principal received', 'Source NPA amount', 'Source NPA recovered', 'Evidence limitations'], rows, 'Private source repayment reconciliation'), pager);
     return p;
   }
-  return { view, clear, cancel };
+  return { view, clear, cancel, replace };
 }

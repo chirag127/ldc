@@ -60,6 +60,16 @@ Schema sources: Cloudflare's [origin parameters / Access settings](https://devel
 
 ## Analysis and automation
 
+### Protected saved datasets
+
+The API-backed website can retain the authorized November and October datasets on the protected Oracle VPS, outside published web assets. Configure the bridge with an explicit `--dataset-dir` pointing outside the static root. Source records stay on the protected backend; the normalized snapshot and its separately bound private identity envelope are distinct files. Never place either file, raw records, or provenance in public Git, static assets, or CI artifacts.
+
+The Saved datasets control near the portfolio filters loads November by default (October only if November is unavailable). Refresh automatically reloads the selected saved dataset; only its allowlisted dataset ID may be remembered in `sessionStorage`, never financial records or identities. November and October remain independently selectable snapshots and are never implicitly merged. Saved analysis starts at the snapshot's capture date, not today's date. Both the snapshot and matching identity envelope must validate before replacing current browser data; a failed identity load leaves the previous data unchanged and reports an error.
+
+The browser uses only authenticated, same-origin `GET /api/datasets`, `/api/datasets/{id}/snapshot`, and `/api/datasets/{id}/identity`. Hosted requests require the existing verified Cloudflare Access boundary; local requests require browser pairing. These reads serve stored files and never call the upstream API. Snapshot responses are limited to 5 MiB and separate identity responses to 10 MiB. Static hosting never requests these endpoints and continues to support manual in-memory imports only.
+
+Manual import replaces the current browser selection without uploading it. Clear session cancels pending saved loads and removes browser data, not the protected backend files; a later refresh loads saved data again. Switching selections or starting a manual import cancels stale loads. Private identities remain separate from snapshot/report exports, while exact source loan IDs retained by snapshots remain private account data.
+
 ### Import and explicitly reconcile selected parts
 
 Each JSON file contains one authorized snapshot in `ldc-analysis/v1`, `ldc-portfolio-capture/v1`, or minimized `schemaVersion: 1` format. Paste imports accept one snapshot. In the browser file picker, choose one file or explicitly select and confirm up to 100 files together to reconcile active and closed exports. Files are limited to 5 MiB each; a reconciled selection is limited to 10,000 input loan rows in total, including repeated rows, and 100,000 actual cash flows. A loan may contain at most 1,000 flows.

@@ -1,5 +1,6 @@
 """Offline bridge tests. Only synthetic credentials/data and injected clients."""
 import asyncio
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -54,14 +55,30 @@ class Factory:
         return Client(self)
 
 
+SNAPSHOT = {'version': 1, 'loans': [{'loanId': 'synthetic-private-id'}]}
+IDENTITY = {'version': 1, 'entries': [{'loanId': 'synthetic-private-id', 'name': 'Synthetic Private Name'}]}
+
+
+def saved_datasets(directory):
+    for dataset_id in ('november', 'october'):
+        target = directory / dataset_id
+        target.mkdir(parents=True)
+        (target / 'snapshot.json').write_text(json.dumps(SNAPSHOT), encoding='utf-8')
+        (target / 'identity.json').write_text(json.dumps(IDENTITY), encoding='utf-8')
+
+
 class WebTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.directory = tempfile.TemporaryDirectory()
-        self.root = Path(self.directory.name)
+        self.root = Path(self.directory.name) / 'web'
+        self.root.mkdir()
+        self.dataset_dir = Path(self.directory.name) / 'saved'
+        saved_datasets(self.dataset_dir)
         (self.root / 'index.html').write_text('<!doctype html><title>Synthetic</title>', encoding='utf-8')
         self.store, self.factory = Store(), Factory()
         self.now = 100.0
-        self.app = create_app(root=self.root, store=self.store, client_factory=self.factory, clock=lambda: self.now)
+        self.app = create_app(root=self.root, store=self.store, client_factory=self.factory,
+                              clock=lambda: self.now, dataset_dir=self.dataset_dir)
         self.secret = self.app.bootstrap_path.read_text().strip()
         self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url='http://127.0.0.1:4178', headers={'Origin': 'http://127.0.0.1:4178'})
 
@@ -95,6 +112,49 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.loads, 0)
         self.now += 3601
         self.assertEqual((await self.read()).status_code, 401)
+
+    async def test_saved_datasets_require_local_pairing_and_never_call_upstream(self):
+        for path in ('/api/datasets', '/api/datasets/november/snapshot', '/api/datasets/october/identity'):
+            response = await self.http.get(path)
+            self.assertEqual(response.status_code, 401)
+            self.assertNotIn('synthetic-private-id', response.text)
+        await self.pair()
+        response = await self.http.get('/api/datasets')
+        self.assertEqual(response.json(), {'ok': True, 'datasets': [
+            {'id': 'november', 'label': 'November'}, {'id': 'october', 'label': 'October'}],
+            'default': 'november'})
+        for dataset_id in ('november', 'october'):
+            for kind, expected in (('snapshot', SNAPSHOT), ('identity', IDENTITY)):
+                response = await self.http.get(f'/api/datasets/{dataset_id}/{kind}')
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), expected)
+                self.assertEqual(response.headers['cache-control'], 'no-store')
+        self.assertEqual(self.store.loads, 0)
+        self.assertEqual(self.factory.calls, [])
+        self.now += 3601
+        self.assertEqual((await self.http.get('/api/datasets')).status_code, 401)
+
+    async def test_saved_dataset_routes_are_fixed_and_missing_files_are_safe(self):
+        await self.pair()
+        for path in ('/api/datasets/december/snapshot', '/api/datasets/november/snapshot.json',
+                     '/api/datasets/november', '/api/datasets/november/identity/extra',
+                     '/api/datasets/%6eovember/snapshot', '/api/datasets/november/%2e%2e/identity',
+                     '/saved/november/identity.json', '/api/datasets/november\\identity'):
+            response = await self.http.get(path)
+            self.assertEqual(response.status_code, 404)
+            self.assertNotIn('synthetic-private-id', response.text)
+        self.assertEqual((await self.http.post('/api/datasets')).status_code, 405)
+        self.assertEqual((await self.http.get('/api/datasets?path=other')).status_code, 400)
+        (self.dataset_dir / 'november' / 'identity.json').unlink()
+        listing = (await self.http.get('/api/datasets')).json()
+        self.assertEqual(listing, {'ok': True, 'datasets': [{'id': 'october', 'label': 'October'}],
+                                   'default': 'october'})
+        response = await self.http.get('/api/datasets/november/identity')
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {'ok': False, 'error': 'dataset_unavailable'})
+        self.assertNotIn(str(self.dataset_dir), response.text)
+        self.assertEqual(self.store.loads, 0)
+        self.assertEqual(self.factory.calls, [])
 
     async def test_missing_auth_and_bad_pair_never_load_credentials(self):
         self.assertEqual((await self.read()).status_code, 401)
@@ -274,13 +334,16 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
 class HostedWebTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.directory = tempfile.TemporaryDirectory()
-        self.root = Path(self.directory.name)
+        self.root = Path(self.directory.name) / 'web'
+        self.root.mkdir()
+        self.dataset_dir = Path(self.directory.name) / 'saved'
+        saved_datasets(self.dataset_dir)
         (self.root / 'index.html').write_text('<!doctype html><title>Synthetic</title>', encoding='utf-8')
         self.store, self.factory = Store(), Factory()
         self.signing = SigningFixture()
         self.app = create_app(root=self.root, store=self.store, client_factory=self.factory,
                               hosted=True, access_issuer=ISSUER, access_audience=AUDIENCE,
-                              access_transport=self.signing.transport)
+                              access_transport=self.signing.transport, dataset_dir=self.dataset_dir)
         self.app.access.wall_clock = lambda: NOW
         self.secret = self.app.bootstrap_path.read_text().strip()
         self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app),
@@ -292,6 +355,21 @@ class HostedWebTests(unittest.IsolatedAsyncioTestCase):
         await self.http.aclose()
         await self.app.aclose()
         self.directory.cleanup()
+
+    async def test_signed_access_reads_saved_datasets_without_local_pairing(self):
+        self.assertFalse((await self.http.get('/api/status')).json()['paired'])
+        response = await self.http.get('/api/datasets')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['default'], 'november')
+        for dataset_id in ('november', 'october'):
+            for kind, expected in (('snapshot', SNAPSHOT), ('identity', IDENTITY)):
+                response = await self.http.get(f'/api/datasets/{dataset_id}/{kind}')
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), expected)
+                self.assertEqual(response.headers['cache-control'], 'no-store')
+        self.assertIsNone(self.app.session_digest)
+        self.assertEqual(self.store.loads, 0)
+        self.assertEqual(self.factory.calls, [])
 
     async def test_authorized_same_origin_keeps_pairing_and_explicit_reads(self):
         self.assertEqual((await self.http.get('/')).status_code, 200)
@@ -354,7 +432,9 @@ class HostedWebTests(unittest.IsolatedAsyncioTestCase):
             else:
                 self.http.headers['Cf-Access-Jwt-Assertion'] = token
             for method, path in [('GET', '/'), ('HEAD', '/index.html'), ('GET', '/api/status'),
-                                 ('POST', '/api/session'), ('POST', '/api/read'), ('GET', '/missing')]:
+                                 ('POST', '/api/session'), ('POST', '/api/read'), ('GET', '/missing'),
+                                 ('GET', '/api/datasets'), ('GET', '/api/datasets/november/snapshot'),
+                                 ('GET', '/api/datasets/october/identity')]:
                 with self.subTest(token=token and token[-10:], method=method, path=path):
                     response = await self.http.request(method, path, headers={
                         'X-LDC-Bootstrap': self.secret, 'X-LDC-Request': 'read'})

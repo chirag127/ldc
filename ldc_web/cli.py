@@ -11,6 +11,8 @@ def main():
     parser.add_argument('--root', type=Path, default=Path.cwd(), help='Source checkout containing index.html (default: current directory)')
     parser.add_argument('--credential-path', type=Path, default=None)
     parser.add_argument('--key-path', type=Path, default=None)
+    parser.add_argument('--dataset-dir', type=Path, default=None,
+                        help='Absolute private directory outside --root containing november/october snapshot.json and identity.json')
     parser.add_argument('--hosted', action='store_true', help='Require Cloudflare Access for https://ldc.chirag127.com; still bind only to loopback')
     parser.add_argument('--access-issuer', help='Exact https://TEAM.cloudflareaccess.com issuer (required with --hosted)')
     parser.add_argument('--access-audience', help='Exact Cloudflare Access application AUD tag (required with --hosted)')
@@ -27,9 +29,9 @@ def main():
         app = create_app(root=args.root, port=args.port,
                          credential_path=args.credential_path, key_path=args.key_path,
                          hosted=args.hosted, access_issuer=args.access_issuer,
-                         access_audience=args.access_audience)
+                         access_audience=args.access_audience, dataset_dir=args.dataset_dir)
     except Exception:
-        parser.exit(1, 'Cannot initialize bridge: check Access settings and restricted storage; POSIX requires explicit credential and key paths.\n')
+        parser.exit(1, 'Cannot initialize bridge: check Access settings, restricted storage, and the absolute private dataset directory outside root; POSIX requires explicit credential and key paths.\n')
     try:
         uvicorn.run(app, host='127.0.0.1', port=args.port, access_log=False,
                     proxy_headers=False, server_header=False, workers=1,
